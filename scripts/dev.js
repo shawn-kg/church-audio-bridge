@@ -1,0 +1,28 @@
+// Run the bridge against two simulated consoles, for trying it out without the real X32s.
+//   npm run dev
+// Opens the status page at http://localhost:8787. Data goes to ./data-dev, not ./data.
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { X32Sim } from '../sim/x32-sim.js';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const foh = await new X32Sim({ port: 10023, name: 'FOH-X32 (simulated)' }).start();
+const mon = await new X32Sim({ port: 10024, name: 'MON-X32 (simulated)' }).start();
+foh.startWiggle(5000);
+mon.startWiggle(7000);
+console.log(`Simulated consoles on 127.0.0.1:${foh.port} (FOH) and 127.0.0.1:${mon.port} (monitor)`);
+
+const bridge = spawn(process.execPath, [path.join(ROOT, 'src', 'main.js')], {
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    BRIDGE_DATA: process.env.BRIDGE_DATA || path.join(ROOT, 'data-dev'),
+    BRIDGE_FOH_HOST: `127.0.0.1:${foh.port}`,
+    BRIDGE_MON_HOST: `127.0.0.1:${mon.port}`
+  }
+});
+const stop = () => { bridge.kill('SIGTERM'); foh.stop(); mon.stop(); setTimeout(() => process.exit(0), 500); };
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);
+bridge.on('exit', () => { foh.stop(); mon.stop(); process.exit(0); });

@@ -1,0 +1,135 @@
+// The console settings the bridge mirrors, and how to describe them to people.
+import { faderToDb, gainToDb, formatDb } from './law.js';
+
+const two = n => String(n).padStart(2, '0');
+const three = n => String(n).padStart(3, '0');
+
+/**
+ * Every setting the bridge keeps a live copy of.
+ * kind: on | fader | send | sendOn | name | color | gain | phantom
+ * @param {{headamps?: boolean}} opts  headamps: read preamp gain and 48V (the FOH console owns the preamps)
+ * @returns {Array<{path: string, type: 'i'|'f'|'s', kind: string}>}
+ */
+export function mirroredParams({ headamps = false } = {}) {
+  const list = [];
+  const add = (path, type, kind) => list.push({ path, type, kind });
+  for (let c = 1; c <= 32; c++) {
+    const p = `/ch/${two(c)}`;
+    add(`${p}/config/name`, 's', 'name');
+    add(`${p}/config/color`, 'i', 'color');
+    add(`${p}/mix/on`, 'i', 'on');
+    add(`${p}/mix/fader`, 'f', 'fader');
+    for (let b = 1; b <= 16; b++) {
+      add(`${p}/mix/${two(b)}/on`, 'i', 'sendOn');
+      add(`${p}/mix/${two(b)}/level`, 'f', 'send');
+    }
+  }
+  for (let a = 1; a <= 8; a++) {
+    const p = `/auxin/${two(a)}`;
+    add(`${p}/config/name`, 's', 'name');
+    add(`${p}/mix/on`, 'i', 'on');
+    add(`${p}/mix/fader`, 'f', 'fader');
+  }
+  for (let b = 1; b <= 16; b++) {
+    const p = `/bus/${two(b)}`;
+    add(`${p}/config/name`, 's', 'name');
+    add(`${p}/mix/on`, 'i', 'on');
+    add(`${p}/mix/fader`, 'f', 'fader');
+  }
+  for (let m = 1; m <= 6; m++) {
+    const p = `/mtx/${two(m)}`;
+    add(`${p}/config/name`, 's', 'name');
+    add(`${p}/mix/on`, 'i', 'on');
+    add(`${p}/mix/fader`, 'f', 'fader');
+  }
+  add('/main/st/mix/on', 'i', 'on');
+  add('/main/st/mix/fader', 'f', 'fader');
+  for (let d = 1; d <= 8; d++) {
+    add(`/dca/${d}/config/name`, 's', 'name');
+    add(`/dca/${d}/on`, 'i', 'on');
+    add(`/dca/${d}/fader`, 'f', 'fader');
+  }
+  if (headamps) {
+    for (let h = 0; h < 32; h++) {
+      add(`/headamp/${three(h)}/gain`, 'f', 'gain');
+      add(`/headamp/${three(h)}/phantom`, 'i', 'phantom');
+    }
+  }
+  return list;
+}
+
+/** The strip a path belongs to, e.g. "/ch/13/mix/05/level" -> { strip: "ch", n: 13 }. */
+export function stripOf(path) {
+  let m = path.match(/^\/(ch|auxin|bus|mtx)\/(\d+)\//);
+  if (m) return { strip: m[1], n: Number(m[2]) };
+  m = path.match(/^\/dca\/(\d+)\//);
+  if (m) return { strip: 'dca', n: Number(m[1]) };
+  m = path.match(/^\/headamp\/(\d+)\//);
+  if (m) return { strip: 'ch', n: Number(m[1]) + 1 };
+  if (path.startsWith('/main/st/')) return { strip: 'main', n: 0 };
+  return null;
+}
+
+const STRIP_WORD = { ch: 'Ch', auxin: 'Aux in', bus: 'Bus', mtx: 'Matrix', dca: 'DCA', main: 'Main' };
+
+/**
+ * Describe a setting for the change log, using the console's own channel names where it has them.
+ * @param {string} path
+ * @param {(path: string) => any} lookup  reads a mirrored value (for names)
+ */
+export function describe(path, lookup = () => undefined) {
+  const s = stripOf(path);
+  if (!s) return path;
+  let who;
+  if (s.strip === 'main') who = 'Main L/R';
+  else {
+    const namePath = s.strip === 'dca' ? `/dca/${s.n}/config/name` : `/${s.strip}/${two(s.n)}/config/name`;
+    const name = lookup(namePath);
+    const plain = `${STRIP_WORD[s.strip]} ${s.n}`;
+    const useful = name && name.replace(/\s+/g, '').toLowerCase() !== plain.replace(/\s+/g, '').toLowerCase();
+    who = `${plain}${useful ? ` (${name})` : ''}`;
+  }
+  const send = path.match(/\/mix\/(\d+)\/(level|on)$/);
+  if (send) {
+    const bus = Number(send[1]);
+    const busName = lookup(`/bus/${two(bus)}/config/name`);
+    const target = `bus ${bus}${busName ? ` (${busName})` : ''}`;
+    return `${who} send to ${target}${send[2] === 'on' ? ' on/off' : ''}`;
+  }
+  if (path.endsWith('/config/name')) return `${who} name`;
+  if (path.endsWith('/config/color')) return `${who} colour`;
+  if (path.endsWith('/gain')) return `${who} preamp gain`;
+  if (path.endsWith('/phantom')) return `${who} 48V`;
+  if (path.endsWith('/on')) return `${who} mute`;
+  if (path.endsWith('/fader')) return `${who} fader`;
+  return `${who} ${path}`;
+}
+
+/** Turn a raw value into words for people, by the kind of setting. */
+export function formatValue(kind, value) {
+  if (value === undefined || value === null) return '—';
+  switch (kind) {
+    case 'on':
+      return value ? 'on' : 'muted';
+    case 'sendOn':
+    case 'phantom':
+      return value ? 'on' : 'off';
+    case 'fader':
+    case 'send':
+      return formatDb(faderToDb(value));
+    case 'gain':
+      return formatDb(gainToDb(value));
+    default:
+      return String(value);
+  }
+}
+
+/** Group a setting into a category for the weekly summary. */
+export function categoryOf(kind) {
+  if (kind === 'gain' || kind === 'phantom') return 'Preamp gain and 48V';
+  if (kind === 'send' || kind === 'sendOn') return 'Sends (in-ears, wedges, P16s, effects)';
+  if (kind === 'on') return 'Mutes';
+  if (kind === 'fader') return 'Faders';
+  if (kind === 'name' || kind === 'color') return 'Names and colours';
+  return 'Other';
+}

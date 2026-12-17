@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Audio bridge</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Audio bridge</h1>
+    <p class="sub">Live view of both X32s. Read-only: this page can't change the consoles.</p>
+  </div>
+  <nav class="tabs" aria-label="Sections">
+    <button data-tab="status" class="tab on" aria-pressed="true">Status</button>
+    <button data-tab="history" class="tab" aria-pressed="false">History</button>
+    <button data-tab="setup" class="tab" aria-pressed="false">Setup</button>
+  </nav>
+</header>
+
+<section id="consoles" class="consoles" aria-label="Consoles"></section>
+
+<main>
+  <section id="tab-status" class="panel-tab">
+    <div class="pick" role="group" aria-label="Console">
+      <button data-console="foh" class="seg on" aria-pressed="true">FOH X32</button>
+      <button data-console="mon" class="seg" aria-pressed="false">Monitor X32</button>
+    </div>
+    <div class="table-wrap">
+      <table class="channels" aria-label="Channels">
+        <thead><tr><th>Ch</th><th>Name</th><th>On</th><th class="db">Fader</th><th class="db foh-only">Gain</th><th class="foh-only">48V</th></tr></thead>
+        <tbody id="channel-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-history" class="panel-tab" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h2>Weekly summary</h2>
+        <button id="take-snapshot" class="btn">Take after-service snapshot</button>
+      </div>
+      <p class="note">Taken automatically on Sundays between 1:05 and 1:15 pm, unless someone takes one here first.</p>
+      <pre id="summary" class="summary">Loading…</pre>
+    </div>
+    <div class="card">
+      <h2>Recent changes</h2>
+      <p class="note">Every change to either console, from the desk, the iPad or the Stream Deck. Moves are logged once the setting has settled for 2 seconds.</p>
+      <ol id="changes" class="changes"></ol>
+    </div>
+  </section>
+
+  <section id="tab-setup" class="panel-tab" hidden>
+    <div class="card">
+      <h2>Console addresses</h2>
+      <p class="note">Find the consoles on this computer's networks, or type their addresses. The FOH X32 is on the Ethernet network; the monitor X32 is on VoxNet2.4GHz.</p>
+      <button id="discover" class="btn">Find consoles</button>
+      <ul id="found" class="found"></ul>
+      <form id="setup-form" class="form">
+        <label>FOH X32 address <input name="foh" placeholder="for example 192.168.1.20" autocomplete="off"></label>
+        <label>Monitor X32 address <input name="mon" placeholder="for example 192.168.0.30" autocomplete="off"></label>
+        <h3>PINs</h3>
+        <p class="note">The team PIN will be needed to apply changes once that's built; for now it protects these settings. The override PIN unlocks service-time changes later. 4 to 8 digits. Leave blank to keep the current PIN.</p>
+        <label>New team PIN <input name="team" inputmode="numeric" type="password" autocomplete="new-password"></label>
+        <label>New override PIN <input name="override" inputmode="numeric" type="password" autocomplete="new-password"></label>
+        <label id="current-pin-row" hidden>Current team PIN (to save changes) <input name="currentPin" inputmode="numeric" type="password" autocomplete="current-password"></label>
+        <button class="btn primary" type="submit">Save</button>
+        <p id="setup-msg" class="msg" role="status"></p>
+      </form>
+    </div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
