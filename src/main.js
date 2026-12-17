@@ -1,5 +1,5 @@
-// Church audio bridge, phase 1: a read-only live copy of both X32s, with change
-// history, snapshots and a weekly summary. Run with `npm start`.
+// Church audio bridge: a live copy of both X32s with change history, snapshots, weekly
+// summaries, guided troubleshooting and setups by buttons. Run with `npm start`.
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,7 @@ import { X32Client } from './x32/client.js';
 import { History } from './history.js';
 import { createServiceSchedule } from './schedule.js';
 import { createServer } from './server.js';
+import { Applier } from './safety/apply.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = process.env.BRIDGE_DATA || path.join(ROOT, 'data');
@@ -96,7 +97,8 @@ setInterval(() => schedule.tick(), 60000);
 startClients();
 armStartupFallback();
 
-const server = createServer({ config, dataDir, clients, history, takeSnapshot, restartClients, events, startedAt: new Date().toISOString() });
+const applier = new Applier({ clients, dir: dataDir });
+const server = createServer({ config, dataDir, clients, history, applier, takeSnapshot, restartClients, events, startedAt: new Date().toISOString() });
 server.listen(config.port, '0.0.0.0', () => {
   log(`Bridge running: open http://localhost:${config.port} on this computer, or this computer's address on the church network.`);
 });

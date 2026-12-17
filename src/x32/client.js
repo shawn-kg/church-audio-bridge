@@ -1,11 +1,12 @@
 // One read-only connection to one X32 over OSC/UDP.
 //
-// Read-only by construction: this client can only send
+// To read, this client sends
 //   - "/xinfo"   (who are you?)
 //   - "/xremote" (tell me about changes for the next 10 seconds)
 //   - a bare address with no arguments (what is this setting's value?)
 //   - "/meters" with the name of a meter bank (send me levels for the next 10 seconds)
-// There is no method that sends a value to a console setting.
+// It can also write a setting (write()), but only src/safety/apply.js calls that, and only
+// for changes the rules in src/safety/rules.js allowed and a person approved with a PIN.
 import dgram from 'node:dgram';
 import { EventEmitter } from 'node:events';
 import { encode, decode } from '../osc.js';
@@ -54,6 +55,8 @@ export class X32Client extends EventEmitter {
     this._timers = [];
     this._syncing = false;
     this.meters = {}; // bank -> { levels, at }
+    this._own = new Map(); // path -> { value, until }: changes the bridge itself just made
+    this._waiters = new Map(); // path -> [resolve]
     this._meterUntil = 0;
     this._meterTimer = null;
   }
@@ -142,6 +145,32 @@ export class X32Client extends EventEmitter {
     return l === null || r === null ? null : Math.max(l, r);
   }
 
+  /**
+   * Send a new value for one setting. Only the applier calls this, after the rules.
+   * The change is tagged as the bridge's own when the console reports it back.
+   */
+  write(path, type, value) {
+    if (!this.socket || !this.params.has(path)) throw new Error(`Can't write ${path}`);
+    this._own.set(path, { value, until: Date.now() + 5000 });
+    this._sendWithArgs(path, [{ type, value }]);
+  }
+
+  /** Ask the console for one setting and wait for its answer (undefined on timeout). */
+  readBack(path, timeoutMs = 1500) {
+    return new Promise(resolve => {
+      const list = this._waiters.get(path) || [];
+      const done = v => { clearTimeout(timer); resolve(v); };
+      const timer = setTimeout(() => {
+        const l = this._waiters.get(path) || [];
+        this._waiters.set(path, l.filter(f => f !== done));
+        resolve(undefined);
+      }, timeoutMs);
+      list.push(done);
+      this._waiters.set(path, list);
+      this._send(path);
+    });
+  }
+
   /** All mirrored values as a plain object (for snapshots). */
   snapshot() {
     return Object.fromEntries(this.values);
@@ -206,9 +235,17 @@ export class X32Client extends EventEmitter {
     this.values.set(msg.address, value);
     // Changes are only reported once the first full read is done, so the initial load
     // doesn't flood the history, and only when the value really moved.
+    const waiting = this._waiters.get(msg.address);
+    if (waiting && waiting.length) {
+      this._waiters.delete(msg.address);
+      waiting.forEach(f => f(value));
+    }
     if (had && old !== value) {
       if (this.synced) {
-        this.emit('change', { console: this.id, path: msg.address, kind: param.kind, from: old, to: value, at: Date.now() });
+        const own = this._own.get(msg.address);
+        const mine = own && own.until > Date.now() && (typeof value === 'number' ? Math.abs(value - own.value) < 0.002 : value === own.value);
+        if (mine) this._own.delete(msg.address);
+        this.emit('change', { console: this.id, path: msg.address, kind: param.kind, from: old, to: value, at: Date.now(), ...(mine ? { source: 'bridge (approved change)' } : {}) });
       } else if (this.everSynced) {
         // Re-reading after the console was unreachable: report what changed meanwhile.
         this.emit('change', { console: this.id, path: msg.address, kind: param.kind, from: old, to: value, at: Date.now(), source: 'changed while the console was not answering' });

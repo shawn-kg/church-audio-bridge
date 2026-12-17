@@ -10,7 +10,9 @@ const DEFAULTS = {
     foh: { label: 'FOH X32', host: '' },
     mon: { label: 'Monitor X32', host: '' }
   },
-  pins: { team: null, override: null }
+  pins: { team: null, override: null },
+  // Bitfocus Companion on this Mac, and where the existing Stream Deck buttons are ("page/row/column").
+  companion: { url: 'http://127.0.0.1:8000', buttons: { loadSunday: '', englishEars: '', malayalamEars: '', waves: '' } }
 };
 
 export function loadConfig(dir) {
@@ -24,7 +26,12 @@ export function loadConfig(dir) {
       foh: { ...DEFAULTS.consoles.foh, ...saved.consoles?.foh },
       mon: { ...DEFAULTS.consoles.mon, ...saved.consoles?.mon }
     },
-    pins: { ...DEFAULTS.pins, ...saved.pins }
+    pins: { ...DEFAULTS.pins, ...saved.pins },
+    companion: {
+      ...DEFAULTS.companion,
+      ...saved.companion,
+      buttons: { ...DEFAULTS.companion.buttons, ...saved.companion?.buttons }
+    }
   };
   // Environment overrides, for running against the simulator.
   if (process.env.BRIDGE_FOH_HOST) cfg.consoles.foh.host = process.env.BRIDGE_FOH_HOST;
@@ -35,8 +42,8 @@ export function loadConfig(dir) {
 
 export function saveConfig(dir, cfg) {
   fs.mkdirSync(dir, { recursive: true });
-  const { port, consoles, pins } = cfg;
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ port, consoles, pins }, null, 2), { mode: 0o600 });
+  const { port, consoles, pins, companion } = cfg;
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ port, consoles, pins, companion }, null, 2), { mode: 0o600 });
 }
 
 export function needsSetup(cfg) {

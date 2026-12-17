@@ -10,13 +10,14 @@
 <header class="top">
   <div>
     <h1>Audio bridge</h1>
-    <p class="sub">Live view of both X32s. Read-only: this page can't change the consoles.</p>
+    <p class="sub">Live view of both X32s. Changes only happen from Start up, after you check the plan and enter the team PIN.</p>
   </div>
   <nav class="tabs" aria-label="Sections">
     <button data-tab="status" class="tab on" aria-pressed="true">Status</button>
+    <button data-tab="startup" class="tab" aria-pressed="false">Start up</button>
     <button data-tab="troubleshoot" class="tab" aria-pressed="false">Troubleshoot</button>
     <button data-tab="history" class="tab" aria-pressed="false">History</button>
-    <button data-tab="setup" class="tab" aria-pressed="false">Setup</button>
+    <button data-tab="setup" class="tab" aria-pressed="false">Settings</button>
   </nav>
 </header>
 
@@ -33,6 +34,62 @@
         <thead><tr><th>Ch</th><th>Name</th><th>On</th><th class="db">Fader</th><th class="db foh-only">Gain</th><th class="foh-only">48V</th></tr></thead>
         <tbody id="channel-rows"></tbody>
       </table>
+    </div>
+  </section>
+
+  <section id="tab-startup" class="panel-tab" hidden>
+    <p id="lock" class="lock"></p>
+    <div class="card">
+      <h2>1. Load the starting point</h2>
+      <p class="note">Start from the Sunday scene and the ears for the set. These press the same Stream Deck buttons through Companion; if a button isn't set up in Settings, press it on the Stream Deck instead.</p>
+      <div id="start-buttons" class="problems"></div>
+      <p id="start-msg" class="msg" role="status"></p>
+    </div>
+    <div class="card">
+      <h2>2. What are you starting up?</h2>
+      <div class="pick" role="group" aria-label="Service">
+        <button data-service="English" class="seg on" aria-pressed="true">English</button>
+        <button data-service="Malayalam" class="seg" aria-pressed="false">Malayalam</button>
+      </div>
+      <div id="groups" class="groups"></div>
+      <label class="waves-pick"><input type="checkbox" id="waves"> Use Waves (SuperRack)</label>
+      <div class="row-btns">
+        <button id="select-all" class="btn" type="button">Select all</button>
+        <button id="select-none" class="btn" type="button">Clear</button>
+        <button id="build" class="btn primary" type="button">Build the plan</button>
+      </div>
+    </div>
+    <div id="waves-card" class="card" hidden>
+      <h2>Waves: Mac mini checks</h2>
+      <ol id="mac-checks" class="steps"></ol>
+      <div class="row-btns">
+        <button id="mac-refresh" class="btn" type="button">Check again</button>
+        <button id="waves-on" class="btn" type="button">Turn on Waves</button>
+      </div>
+      <p class="note">After Waves is on, channels 8–16 come back from SuperRack. Signal on them shows audio is making the round trip.</p>
+      <ul id="waves-meters" class="meters"></ul>
+    </div>
+    <div id="plan-card" class="card" hidden>
+      <h2 id="plan-title">The plan</h2>
+      <p class="note">Nothing has changed yet. Check the list, then apply it.</p>
+      <div id="plan-list"></div>
+      <div id="plan-refused"></div>
+      <form id="apply-form" class="form">
+        <label>Team PIN <input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label>
+        <label id="override-row" hidden>Audio-team override PIN <input name="overridePin" type="password" inputmode="numeric" autocomplete="off"></label>
+        <button class="btn primary" type="submit">Apply these changes</button>
+        <p id="apply-msg" class="msg" role="status"></p>
+      </form>
+    </div>
+    <div id="result-card" class="card" hidden>
+      <h2>Applied</h2>
+      <p id="result-summary" class="verdict"></p>
+      <ol id="result-list" class="steps"></ol>
+    </div>
+    <div class="card">
+      <h2>Recently applied</h2>
+      <p class="note">Undo puts back the earlier values, but leaves alone anything changed again since.</p>
+      <ol id="applied" class="changes"></ol>
     </div>
   </section>
 
@@ -81,6 +138,13 @@
         <label>New team PIN <input name="team" inputmode="numeric" type="password" autocomplete="new-password"></label>
         <label>New override PIN <input name="override" inputmode="numeric" type="password" autocomplete="new-password"></label>
         <label id="current-pin-row" hidden>Current team PIN (to save changes) <input name="currentPin" inputmode="numeric" type="password" autocomplete="current-password"></label>
+        <h3>Companion (Stream Deck)</h3>
+        <p class="note">Where Companion runs on this Mac, and where each Stream Deck button is, as page/row/column (for example 1/0/2). To check on the Mac mini.</p>
+        <label>Companion address <input name="companionUrl" placeholder="http://127.0.0.1:8000" autocomplete="off"></label>
+        <label>Load Sunday Scene button <input name="b_loadSunday" placeholder="page/row/column" autocomplete="off"></label>
+        <label>Load English Ears button <input name="b_englishEars" placeholder="page/row/column" autocomplete="off"></label>
+        <label>Load Malayalam Ears button <input name="b_malayalamEars" placeholder="page/row/column" autocomplete="off"></label>
+        <label>Waves button <input name="b_waves" placeholder="page/row/column" autocomplete="off"></label>
         <button class="btn primary" type="submit">Save</button>
         <p id="setup-msg" class="msg" role="status"></p>
       </form>

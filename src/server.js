@@ -11,6 +11,11 @@ import { discover } from './x32/discover.js';
 import { parseHost } from './x32/client.js';
 import { diagnose, PROBLEMS } from './troubleshoot.js';
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
+import { GROUPS, buildSetup } from './setups.js';
+import { checkPlan } from './safety/rules.js';
+import { macChecks } from './mac.js';
+import { press } from './companion.js';
+import crypto from 'node:crypto';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
@@ -82,6 +87,18 @@ function consoleStatus(c) {
  */
 export function createServer(ctx) {
   const streams = new Set();
+  const plans = new Map(); // id -> proposed plan, kept 15 minutes
+
+  // The live-service lock: on automatically on Sundays from 9 am to 1 pm (Mac mini time),
+  // or turned on or off by hand for the rest of the day.
+  let lockManual = null; // { on, until }
+  const endOfToday = () => { const d = new Date(); d.setHours(23, 59, 59, 999); return d.getTime(); };
+  const lockState = () => {
+    const now = ctx.now ? ctx.now() : new Date();
+    if (lockManual && Date.now() < lockManual.until) return { on: lockManual.on, why: lockManual.on ? 'Turned on by hand' : 'Turned off with the override PIN' };
+    const auto = now.getDay() === 0 && now.getHours() >= 9 && now.getHours() < 13;
+    return { on: auto, why: auto ? 'Sunday service hours (9 am to 1 pm)' : 'Outside service hours' };
+  };
 
   const broadcast = (event, data) => {
     const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -95,7 +112,7 @@ export function createServer(ctx) {
   function status() {
     return {
       needsSetup: needsSetup(ctx.config),
-      readOnly: true,
+      lock: lockState(),
       consoles: [...ctx.clients.values()].map(consoleStatus),
       startedAt: ctx.startedAt
     };
@@ -160,7 +177,8 @@ export function createServer(ctx) {
           needsSetup: needsSetup(ctx.config),
           hasTeamPin: !!ctx.config.pins.team,
           hasOverridePin: !!ctx.config.pins.override,
-          consoles: ctx.config.consoles
+          consoles: ctx.config.consoles,
+          companion: ctx.config.companion
         });
       }
 
@@ -168,11 +186,21 @@ export function createServer(ctx) {
         const body = await readJson(req);
         // Once a team PIN exists, changing settings needs it.
         if (ctx.config.pins.team && !checkPin(body.currentPin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong PIN' });
+        let hostsChanged = false;
         for (const id of ['foh', 'mon']) {
           const host = body.consoles?.[id]?.host;
           if (host !== undefined) {
             if (host && !parseHost(host)) return send(res, 400, { error: `Address for ${id} isn't valid` });
+            if (ctx.config.consoles[id].host !== String(host).trim()) hostsChanged = true;
             ctx.config.consoles[id].host = String(host).trim();
+          }
+        }
+        if (body.companion) {
+          if (body.companion.url !== undefined) ctx.config.companion.url = String(body.companion.url).trim();
+          for (const [k, v] of Object.entries(body.companion.buttons || {})) {
+            if (!(k in ctx.config.companion.buttons)) continue;
+            if (v && !/^\d+\/\d+\/\d+$/.test(String(v).trim())) return send(res, 400, { error: 'Button locations look like 1/0/2 (page/row/column)' });
+            ctx.config.companion.buttons[k] = String(v || '').trim();
           }
         }
         for (const which of ['team', 'override']) {
@@ -183,8 +211,97 @@ export function createServer(ctx) {
           }
         }
         saveConfig(ctx.dataDir, ctx.config);
-        ctx.restartClients();
+        if (hostsChanged) ctx.restartClients();
         return send(res, 200, { ok: true, needsSetup: needsSetup(ctx.config) });
+      }
+
+      /* ---------- phase 3: setups by buttons ---------- */
+
+      if (route === 'GET /api/startup') {
+        return send(res, 200, { groups: GROUPS.map(({ id, label }) => ({ id, label })), buttons: ctx.config.companion.buttons, lock: lockState() });
+      }
+
+      if (route === 'GET /api/mac') return send(res, 200, { checks: await macChecks() });
+
+      if (route === 'POST /api/companion/press') {
+        const body = await readJson(req);
+        if (!checkPin(body.pin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong PIN' });
+        const loc = ctx.config.companion.buttons[body.action];
+        if (loc === undefined) return send(res, 400, { error: 'Unknown button' });
+        if (body.action === 'waves') {
+          const checks = await macChecks();
+          const bad = checks.find(c => c.status === 'problem');
+          if (bad) return send(res, 409, { error: `Not turning Waves on yet: ${bad.detail}` });
+        }
+        await press(ctx.config.companion.url, loc);
+        return send(res, 200, { ok: true });
+      }
+
+      if (route === 'GET /api/waves-check') {
+        // After Waves is on, channels 8–16 come back from SuperRack: signal on them proves the round trip.
+        const foh = ctx.clients.get('foh');
+        foh.watchMeters(30000);
+        const rows = [];
+        for (let ch = 8; ch <= 16; ch++) {
+          const db = foh.channelLevelDb(ch);
+          rows.push({ ch, name: CHANNELS[ch]?.name, db: db === null ? null : Number.isFinite(db) ? Math.round(db) : null, signal: db !== null && db > -60 });
+        }
+        return send(res, 200, { rows });
+      }
+
+      if (route === 'POST /api/plans') {
+        const body = await readJson(req);
+        const consoles = { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') };
+        for (const [id, c] of Object.entries(consoles)) {
+          if (!c?.synced) return send(res, 409, { error: `${c ? c.label : id} isn't connected and read yet, so a plan can't be built.` });
+        }
+        const setup = buildSetup({ groups: body.groups || [], service: body.service, waves: !!body.waves }, consoles);
+        const checked = checkPlan(setup.changes, (cid, p) => consoles[cid].get(p), { serviceLock: lockState().on });
+        const id = crypto.randomBytes(6).toString('hex');
+        plans.set(id, { id, title: setup.title, changes: checked.allowed, createdAt: Date.now() });
+        for (const [k, v] of plans) if (Date.now() - v.createdAt > 15 * 60000) plans.delete(k);
+        return send(res, 200, { id, title: setup.title, steps: setup.steps, changes: checked.allowed, refused: checked.refused, needsOverride: checked.needsOverride || lockState().on });
+      }
+
+      m = url.pathname.match(/^\/api\/plans\/([a-f0-9]+)\/apply$/);
+      if (req.method === 'POST' && m) {
+        const plan = plans.get(m[1]);
+        if (!plan) return send(res, 404, { error: 'That plan has expired. Build it again.' });
+        const body = await readJson(req);
+        if (!checkPin(body.pin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong team PIN' });
+        const consoles = { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') };
+        // Check again against the consoles as they are now, and drop changes already made.
+        const lock = lockState().on;
+        const fresh = plan.changes.filter(c => consoles[c.console]?.get(c.path) !== c.value);
+        const checked = checkPlan(fresh, (cid, p) => consoles[cid]?.get(p), { serviceLock: lock });
+        const override = checked.needsOverride || lock;
+        if (override && !checkPin(body.overridePin, ctx.config.pins.override)) {
+          return send(res, 403, { error: lock ? 'The live-service lock is on: the override PIN is needed.' : 'This plan needs the audio-team override PIN.' });
+        }
+        if (checked.refused.length) return send(res, 409, { error: 'Something changed on the console since the plan was built. Build it again.', refused: checked.refused });
+        plans.delete(plan.id);
+        const result = await ctx.applier.apply(checked.allowed, { title: plan.title, by: override ? 'team PIN + override PIN' : 'team PIN' });
+        return send(res, 200, result);
+      }
+
+      if (route === 'GET /api/applied') return send(res, 200, { applied: ctx.applier.recent() });
+
+      m = url.pathname.match(/^\/api\/applied\/([\w-]+)\/undo$/);
+      if (req.method === 'POST' && m) {
+        const body = await readJson(req);
+        if (!checkPin(body.pin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong team PIN' });
+        if (lockState().on && !checkPin(body.overridePin, ctx.config.pins.override)) return send(res, 403, { error: 'The live-service lock is on: the override PIN is needed to undo.' });
+        return send(res, 200, await ctx.applier.undo(m[1], 'team PIN'));
+      }
+
+      if (route === 'GET /api/lock') return send(res, 200, lockState());
+      if (route === 'POST /api/lock') {
+        const body = await readJson(req);
+        // Turning the lock on needs the team PIN; turning it off needs the override PIN.
+        const pinOk = body.on ? checkPin(body.pin, ctx.config.pins.team) : checkPin(body.overridePin, ctx.config.pins.override);
+        if (!pinOk) return send(res, 403, { error: body.on ? 'Wrong team PIN' : 'Wrong override PIN' });
+        lockManual = { on: !!body.on, until: endOfToday() };
+        return send(res, 200, lockState());
       }
 
       if (req.method === 'GET' && !url.pathname.startsWith('/api/')) {
