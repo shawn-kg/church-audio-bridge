@@ -2,7 +2,7 @@
 
 A small program for the church audio computer (the FOH Mac mini) that keeps a live copy of both Behringer X32 consoles and shows it on a web page. It logs every change, saves snapshots and writes a weekly summary of what changed.
 
-This is **phase 1: read-only.** The bridge can ask the consoles what their settings are, but it has no way to change them. The full plan, including later phases with guided troubleshooting and setups, is in [docs/design.md](docs/design.md).
+It is **read-only**: the bridge can ask the consoles what their settings and levels are, but it has no way to change them. Phases 1 and 2 are built (live view, history, guided troubleshooting); the full plan, including setups by buttons later, is in [docs/design.md](docs/design.md).
 
 ## What it does
 
@@ -11,6 +11,7 @@ This is **phase 1: read-only.** The bridge can ask the consoles what their setti
 - **Catches up.** Changes made while the bridge was off, or while a console wasn't answering, are found by comparing settings when it reconnects.
 - **Snapshots.** A full copy of both consoles at every start, every Sunday between 1:05 and 1:15 pm, or by hand from the History tab.
 - **Weekly summary.** Compares this Sunday's snapshot with last Sunday's and lists what changed, grouped into preamp gain, sends (in-ears, wedges, P16s), mutes, faders and names.
+- **Guided troubleshooting.** Pick a problem: a channel with no sound, someone's in-ear, nothing from the speakers, the livestream, or a floor wedge. The bridge reads both consoles and their level meters in signal order and shows each step as OK, Problem or By hand, with what to do. A silent meter points to the physical checks for that channel (mic, receiver or DI, sub snake input, 48V); a live meter points to the console settings (mute, fader, DCA, subgroup, main, matrices, in-ear sends and mix masters). Meters are only requested while the Troubleshoot tab is open.
 - **Setup page.** Finds the consoles on the network or takes their addresses, and sets the team PIN and the audio-team override PIN.
 
 Everything is kept on the Mac mini in the `data/` folder: `config.json`, `history/`, `snapshots/` and `summaries/`. Nothing goes to the internet.
@@ -43,7 +44,7 @@ The two console networks must use different address ranges (for example 192.168.
 npm run dev
 ```
 
-This starts two simulated X32s (one moves a random fader every few seconds) and the bridge, using a separate `data-dev/` folder. Open <http://localhost:8787>.
+This starts two simulated X32s (each moves a random fader every few seconds, and Wireless 4 is silent, as at church) and the bridge, using a separate `data-dev/` folder. Open <http://localhost:8787>.
 
 ## Tests
 
@@ -51,7 +52,7 @@ This starts two simulated X32s (one moves a random fader every few seconds) and 
 npm test
 ```
 
-The tests run the bridge's console connection against the simulator. They check that it mirrors every setting, reports changes, notices a console going away and catching up, and never sends a value to a console.
+The tests run the bridge's console connection against the simulator. They check that it mirrors every setting, reads meters, reports changes, notices a console going away and catching up, never sends a value to a console setting, and that each troubleshooting flow finds the planted fault.
 
 ## How it talks to the X32s
 
@@ -60,8 +61,9 @@ The X32 is controlled with OSC messages over UDP port 10023, the same way Compan
 - `/xinfo`: asks the console who it is (also used as a heartbeat)
 - `/xremote`: asks the console to report changes for the next 10 seconds (renewed every 8)
 - a setting's address with no value, which asks for its current value
+- `/meters` with the name of a meter bank (`/meters/1` for the 32 input channels, `/meters/2` for buses, matrices and main L/R), only while someone is troubleshooting
 
-The addresses and value conversions (fader law, preamp gain) follow the X32 OSC reference. They should be checked against the real consoles the first time the bridge runs at church.
+None of these change anything on a console. The addresses, meter format and value conversions (fader law, preamp gain) follow the *Unofficial X32/M32 OSC Remote Protocol* by Patrick-Gilles Maillot (v4.02). They still need checking against the real consoles the first time the bridge runs at church: compare a few faders, gains and meters on the page with the desks.
 
 ## Project layout
 
@@ -72,6 +74,9 @@ The addresses and value conversions (fader law, preamp gain) follow the X32 OSC 
 | `src/x32/params.js` | Which settings are mirrored, and how they're described |
 | `src/x32/law.js` | Fader and gain conversions |
 | `src/x32/discover.js` | Finds consoles on the network |
+| `src/x32/meters.js` | Meter banks and decoding |
+| `src/troubleshoot.js` | The guided troubleshooting flows |
+| `src/knowledge/setup.js` | What feeds each channel and in-ear mix, from the church-audio-explorer site |
 | `src/history.js` | Change log, snapshots, weekly summary |
 | `src/schedule.js` | The Sunday after-service snapshot |
 | `src/server.js` | Web server and JSON API |

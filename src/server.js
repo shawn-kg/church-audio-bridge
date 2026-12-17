@@ -9,6 +9,8 @@ import { faderToDb, gainToDb } from './x32/law.js';
 import { hashPin, checkPin, saveConfig, needsSetup } from './config.js';
 import { discover } from './x32/discover.js';
 import { parseHost } from './x32/client.js';
+import { diagnose, PROBLEMS } from './troubleshoot.js';
+import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
@@ -134,6 +136,22 @@ export function createServer(ctx) {
       }
 
       if (route === 'GET /api/summary') return send(res, 200, ctx.history.weeklySummary());
+
+      if (route === 'GET /api/troubleshoot') {
+        return send(res, 200, {
+          problems: PROBLEMS,
+          channels: Object.entries(CHANNELS).map(([n, c]) => ({ n: Number(n), name: c.name })),
+          people: Object.entries(IN_EARS).map(([id, p]) => ({ id, label: p.label })),
+          wedges: Object.entries(WEDGES).map(([id, w]) => ({ id, label: w.label }))
+        });
+      }
+
+      if (route === 'POST /api/troubleshoot') {
+        const body = await readJson(req);
+        // Meters are only requested while someone is troubleshooting.
+        for (const c of ctx.clients.values()) c.watchMeters(30000);
+        return send(res, 200, diagnose(body, { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') }));
+      }
 
       if (route === 'GET /api/discover') return send(res, 200, { found: await discover() });
 

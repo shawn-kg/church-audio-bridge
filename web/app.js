@@ -30,8 +30,9 @@
   function showTab(t) {
     tab = t;
     document.querySelectorAll('.tab').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-pressed', b.dataset.tab === t); });
-    for (const id of ['status', 'history', 'setup']) $(`#tab-${id}`).hidden = id !== t;
+    for (const id of ['status', 'troubleshoot', 'history', 'setup']) $(`#tab-${id}`).hidden = id !== t;
     if (t === 'status') loadChannels();
+    if (t === 'troubleshoot') loadTroubleshoot();
     if (t === 'history') loadHistory();
     if (t === 'setup') loadSetup();
   }
@@ -77,6 +78,63 @@
         body.append(tr);
       }
     } catch (e) { /* console not set up yet */ }
+  }
+
+  /* ---------- troubleshooting ---------- */
+  let ts = null; // { problems, channels, people, wedges }
+  let query = null;
+  let tsTimer = null;
+  const BADGE = { ok: 'OK', problem: 'Problem', check: 'By hand', unknown: '…' };
+  async function loadTroubleshoot() {
+    if (!ts) ts = await api('/api/troubleshoot');
+    const box = $('#problems');
+    box.replaceChildren();
+    for (const p of ts.problems) {
+      const b = el('button', 'btn' + (query?.problem === p.id ? ' on' : ''), p.title);
+      b.addEventListener('click', () => pickProblem(p));
+      box.append(b);
+    }
+  }
+  function pickProblem(p) {
+    const ask = $('#ask');
+    ask.replaceChildren();
+    ask.hidden = !p.asks;
+    query = { problem: p.id };
+    if (p.asks) {
+      const options = p.asks === 'channel' ? ts.channels.map(c => [c.n, `${c.n} · ${c.name}`])
+        : p.asks === 'person' ? ts.people.map(x => [x.id, x.label])
+        : ts.wedges.map(x => [x.id, x.label]);
+      const sel = el('select');
+      sel.setAttribute('aria-label', p.asks === 'channel' ? 'Channel' : p.asks === 'person' ? 'Person' : 'Wedge');
+      for (const [v, t] of options) { const o = el('option', null, t); o.value = v; sel.append(o); }
+      ask.append(el('span', 'note', p.asks === 'channel' ? 'Which channel?' : p.asks === 'person' ? 'Whose in-ear?' : 'Which wedge?'), sel);
+      const run = () => { query = { problem: p.id, [p.asks]: sel.value }; runCheck(); };
+      sel.addEventListener('change', run);
+      run();
+    } else runCheck();
+    loadTroubleshoot();
+  }
+  async function runCheck() {
+    clearInterval(tsTimer);
+    await check();
+    tsTimer = setInterval(() => { if (tab === 'troubleshoot' && query) check(); else clearInterval(tsTimer); }, 2000);
+  }
+  async function check() {
+    const r = await api('/api/troubleshoot', { method: 'POST', body: JSON.stringify(query) });
+    $('#result').hidden = false;
+    $('#result-title').textContent = r.title;
+    const v = $('#verdict');
+    v.textContent = r.verdict;
+    v.className = 'verdict' + (r.verdict.startsWith('Found it') ? ' problem' : r.verdict.startsWith('Everything') ? ' fine' : '');
+    $('#steps').replaceChildren(...r.steps.map(st => {
+      const li = el('li');
+      li.append(el('span', `badge ${st.status}`, BADGE[st.status]));
+      const body = el('div');
+      body.append(el('div', 't', st.title), el('div', 'd', st.detail));
+      if (st.fix) body.append(el('div', 'f', st.fix));
+      li.append(body);
+      return li;
+    }));
   }
 
   /* ---------- history ---------- */

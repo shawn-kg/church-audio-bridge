@@ -9,6 +9,9 @@ import { X32Sim } from '../sim/x32-sim.js';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const foh = await new X32Sim({ port: 10023, name: 'FOH-X32 (simulated)' }).start();
 const mon = await new X32Sim({ port: 10024, name: 'MON-X32 (simulated)' }).start();
+// Wireless 4 is out of action at church; make it silent here too so the troubleshooter has something to find.
+foh.setChannelLevel(11, 0);
+mon.setChannelLevel(11, 0);
 foh.startWiggle(5000);
 mon.startWiggle(7000);
 console.log(`Simulated consoles on 127.0.0.1:${foh.port} (FOH) and 127.0.0.1:${mon.port} (monitor)`);

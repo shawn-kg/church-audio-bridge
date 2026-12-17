@@ -6,7 +6,7 @@ const three = n => String(n).padStart(3, '0');
 
 /**
  * Every setting the bridge keeps a live copy of.
- * kind: on | fader | send | sendOn | name | color | gain | phantom
+ * kind: on | fader | send | sendOn | name | color | gain | phantom | toMain | dca
  * @param {{headamps?: boolean}} opts  headamps: read preamp gain and 48V (the FOH console owns the preamps)
  * @returns {Array<{path: string, type: 'i'|'f'|'s', kind: string}>}
  */
@@ -19,6 +19,8 @@ export function mirroredParams({ headamps = false } = {}) {
     add(`${p}/config/color`, 'i', 'color');
     add(`${p}/mix/on`, 'i', 'on');
     add(`${p}/mix/fader`, 'f', 'fader');
+    add(`${p}/mix/st`, 'i', 'toMain');
+    add(`${p}/grp/dca`, 'i', 'dca');
     for (let b = 1; b <= 16; b++) {
       add(`${p}/mix/${two(b)}/on`, 'i', 'sendOn');
       add(`${p}/mix/${two(b)}/level`, 'f', 'send');
@@ -35,6 +37,7 @@ export function mirroredParams({ headamps = false } = {}) {
     add(`${p}/config/name`, 's', 'name');
     add(`${p}/mix/on`, 'i', 'on');
     add(`${p}/mix/fader`, 'f', 'fader');
+    add(`${p}/mix/st`, 'i', 'toMain');
   }
   for (let m = 1; m <= 6; m++) {
     const p = `/mtx/${two(m)}`;
@@ -96,6 +99,8 @@ export function describe(path, lookup = () => undefined) {
     const target = `bus ${bus}${busName ? ` (${busName})` : ''}`;
     return `${who} send to ${target}${send[2] === 'on' ? ' on/off' : ''}`;
   }
+  if (path.endsWith('/mix/st')) return `${who} to main L/R`;
+  if (path.endsWith('/grp/dca')) return `${who} DCA assignment`;
   if (path.endsWith('/config/name')) return `${who} name`;
   if (path.endsWith('/config/color')) return `${who} colour`;
   if (path.endsWith('/gain')) return `${who} preamp gain`;
@@ -103,6 +108,13 @@ export function describe(path, lookup = () => undefined) {
   if (path.endsWith('/on')) return `${who} mute`;
   if (path.endsWith('/fader')) return `${who} fader`;
   return `${who} ${path}`;
+}
+
+/** DCA numbers (1–8) in a channel's DCA assignment bitmask. */
+export function dcaList(mask) {
+  const out = [];
+  for (let d = 0; d < 8; d++) if (mask & (1 << d)) out.push(d + 1);
+  return out;
 }
 
 /** Turn a raw value into words for people, by the kind of setting. */
@@ -113,7 +125,12 @@ export function formatValue(kind, value) {
       return value ? 'on' : 'muted';
     case 'sendOn':
     case 'phantom':
+    case 'toMain':
       return value ? 'on' : 'off';
+    case 'dca': {
+      const list = dcaList(value);
+      return list.length ? `DCA ${list.join(', ')}` : 'none';
+    }
     case 'fader':
     case 'send':
       return formatDb(faderToDb(value));
@@ -128,7 +145,7 @@ export function formatValue(kind, value) {
 export function categoryOf(kind) {
   if (kind === 'gain' || kind === 'phantom') return 'Preamp gain and 48V';
   if (kind === 'send' || kind === 'sendOn') return 'Sends (in-ears, wedges, P16s, effects)';
-  if (kind === 'on') return 'Mutes';
+  if (kind === 'on' || kind === 'toMain' || kind === 'dca') return 'Mutes and routing';
   if (kind === 'fader') return 'Faders';
   if (kind === 'name' || kind === 'color') return 'Names and colours';
   return 'Other';

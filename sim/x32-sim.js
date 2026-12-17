@@ -9,6 +9,7 @@ import dgram from 'node:dgram';
 import { fileURLToPath } from 'node:url';
 import { encode, decode } from '../src/osc.js';
 import { mirroredParams } from '../src/x32/params.js';
+import { encodeMeterBlob } from '../src/x32/meters.js';
 
 export class X32Sim {
   constructor({ port = 10023, name = 'X32-SIM', host = '127.0.0.1' } = {}) {
@@ -19,6 +20,10 @@ export class X32Sim {
     this.types = new Map();
     this.subscribers = new Map(); // "addr:port" -> expiry time
     this.received = []; // every message received, for tests
+    // Linear levels; 0.1 = -20 dBFS. Bank 1: 32 channels + gain reductions; bank 2: buses, matrices, main.
+    this.meterLevels = new Array(96).fill(0.1);
+    this.mixLevels = new Array(49).fill(0.1);
+    this.meterSubs = new Map(); // "addr:port" -> expiry
     for (const p of mirroredParams({ headamps: true })) {
       this.types.set(p.path, p.type);
       this.values.set(p.path, defaultValue(p));
@@ -38,6 +43,7 @@ export class X32Sim {
 
   stop() {
     clearInterval(this._wiggle);
+    clearInterval(this._meterTimer);
     return new Promise(resolve => this.socket ? this.socket.close(() => resolve()) : resolve());
   }
 
@@ -76,6 +82,13 @@ export class X32Sim {
       this.socket.send(out, rinfo.port, rinfo.address);
       return;
     }
+    if (msg.address === '/meters') {
+      if (msg.args[0]?.value === '/meters/1' || msg.args[0]?.value === '/meters/2') {
+        this.meterSubs.set(`${rinfo.address}:${rinfo.port}|${msg.args[0].value}`, Date.now() + 10000);
+        this._startMeters();
+      }
+      return;
+    }
     if (msg.address === '/xremote') {
       this.subscribers.set(`${rinfo.address}:${rinfo.port}`, Date.now() + 10000);
       return;
@@ -83,6 +96,31 @@ export class X32Sim {
     if (!this.types.has(msg.address)) return;
     if (msg.args.length === 0) this._reply(msg.address, rinfo);
     else this.set(msg.address, msg.args[0].value, rinfo);
+  }
+
+  /** Set a bus master's meter level (linear). */
+  setBusLevel(b, level) {
+    this.mixLevels[b - 1] = level;
+  }
+
+  /** Set one input channel's meter level (linear, 0 = silent). */
+  setChannelLevel(ch, level) {
+    this.meterLevels[ch - 1] = level;
+  }
+
+  _startMeters() {
+    if (this._meterTimer) return;
+    this._meterTimer = setInterval(() => {
+      const now = Date.now();
+      for (const [key, expiry] of this.meterSubs) {
+        if (expiry < now) { this.meterSubs.delete(key); continue; }
+        const [who, bank] = key.split('|');
+        const [address, port] = who.split(':');
+        const blob = encodeMeterBlob(bank === '/meters/1' ? this.meterLevels : this.mixLevels);
+        this.socket.send(encode(bank, [{ type: 'b', value: blob }]), Number(port), address);
+      }
+      if (!this.meterSubs.size) { clearInterval(this._meterTimer); this._meterTimer = null; }
+    }, 100);
   }
 
   _reply(path, to) {
@@ -100,9 +138,11 @@ function defaultValue(p) {
     case 'on': return 1;
     case 'fader': return 0.75; // 0 dB
     case 'sendOn': return 1;
-    case 'send': return 0; // -inf
+    case 'send': return 0.5; // -10 dB
     case 'gain': return 0.5; // +24 dB
     case 'phantom': return 0;
+    case 'toMain': return 1;
+    case 'dca': return 0;
     default: return 0;
   }
 }

@@ -1,14 +1,16 @@
 // One read-only connection to one X32 over OSC/UDP.
 //
-// Phase 1 is read-only by construction: this client can only send
+// Read-only by construction: this client can only send
 //   - "/xinfo"   (who are you?)
 //   - "/xremote" (tell me about changes for the next 10 seconds)
 //   - a bare address with no arguments (what is this setting's value?)
-// There is no method that sends a value to the console.
+//   - "/meters" with the name of a meter bank (send me levels for the next 10 seconds)
+// There is no method that sends a value to a console setting.
 import dgram from 'node:dgram';
 import { EventEmitter } from 'node:events';
 import { encode, decode } from '../osc.js';
 import { mirroredParams } from './params.js';
+import { BANKS, LAYOUT, CHANNEL_COUNT, decodeMeterBlob, levelToDb } from './meters.js';
 
 const X32_PORT = 10023;
 
@@ -51,6 +53,9 @@ export class X32Client extends EventEmitter {
     };
     this._timers = [];
     this._syncing = false;
+    this.meters = {}; // bank -> { levels, at }
+    this._meterUntil = 0;
+    this._meterTimer = null;
   }
 
   start() {
@@ -74,6 +79,8 @@ export class X32Client extends EventEmitter {
   stop() {
     this._timers.forEach(clearInterval);
     this._timers = [];
+    clearInterval(this._meterTimer);
+    this._meterTimer = null;
     if (this.socket) {
       try { this.socket.close(); } catch { /* already closed */ }
       this.socket = null;
@@ -86,6 +93,55 @@ export class X32Client extends EventEmitter {
     return this.values.get(path);
   }
 
+  /**
+   * Ask for meter levels for the next `forMs` milliseconds (renewed while asked again).
+   * Meters are only requested while someone is troubleshooting.
+   */
+  watchMeters(forMs = 30000) {
+    this._meterUntil = Math.max(this._meterUntil, Date.now() + forMs);
+    if (this._meterTimer || !this.socket) return;
+    const renew = () => {
+      if (Date.now() > this._meterUntil || !this.socket) {
+        clearInterval(this._meterTimer);
+        this._meterTimer = null;
+        return;
+      }
+      for (const bank of BANKS) this._sendWithArgs('/meters', [{ type: 's', value: bank }]);
+    };
+    renew();
+    this._meterTimer = setInterval(renew, this.timing.meters ?? 8000);
+  }
+
+  _meter(bank, index) {
+    const m = this.meters[bank];
+    if (!m || Date.now() - m.at > 2000) return null;
+    const v = m.levels[index];
+    return v === undefined ? null : levelToDb(v);
+  }
+
+  /** An input channel's latest level in dBFS, or null if meters aren't fresh. */
+  channelLevelDb(ch) {
+    if (ch < 1 || ch > CHANNEL_COUNT) return null;
+    return this._meter('/meters/1', LAYOUT['/meters/1'].channel + ch - 1);
+  }
+
+  /** A bus master's level (1–16) in dBFS, or null. */
+  busLevelDb(b) {
+    return b >= 1 && b <= 16 ? this._meter('/meters/2', LAYOUT['/meters/2'].bus + b - 1) : null;
+  }
+
+  /** A matrix's level (1–6) in dBFS, or null. */
+  matrixLevelDb(m) {
+    return m >= 1 && m <= 6 ? this._meter('/meters/2', LAYOUT['/meters/2'].matrix + m - 1) : null;
+  }
+
+  /** The louder side of main L/R in dBFS, or null. */
+  mainLevelDb() {
+    const l = this._meter('/meters/2', LAYOUT['/meters/2'].mainL);
+    const r = this._meter('/meters/2', LAYOUT['/meters/2'].mainR);
+    return l === null || r === null ? null : Math.max(l, r);
+  }
+
   /** All mirrored values as a plain object (for snapshots). */
   snapshot() {
     return Object.fromEntries(this.values);
@@ -95,6 +151,11 @@ export class X32Client extends EventEmitter {
     if (!this.socket) return;
     const buf = encode(address);
     this.socket.send(buf, this.target.port, this.target.address, () => {});
+  }
+
+  _sendWithArgs(address, args) {
+    if (!this.socket) return;
+    this.socket.send(encode(address, args), this.target.port, this.target.address, () => {});
   }
 
   _setStatus(s) {
@@ -118,6 +179,11 @@ export class X32Client extends EventEmitter {
     if (!msg) return;
     const wasOffline = this.status === 'offline' || this.status === 'connecting';
     this.lastHeard = Date.now();
+
+    if (BANKS.includes(msg.address)) {
+      if (msg.args[0]?.type === 'b') this.meters[msg.address] = { levels: decodeMeterBlob(msg.args[0].value), at: Date.now() };
+      return;
+    }
 
     if (msg.address === '/xinfo' || msg.address === '/info') {
       const s = msg.args.map(a => a.value);

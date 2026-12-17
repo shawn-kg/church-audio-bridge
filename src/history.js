@@ -188,7 +188,7 @@ export class History extends EventEmitter {
     const lines = [`# What changed: ${day(prev.time)} to ${day(cur.time)}`, ''];
     if (!changes.length) lines.push('No settings changed between these two services.');
     const label = id => cur.consoles[id]?.label || id;
-    const order = ['Preamp gain and 48V', 'Sends (in-ears, wedges, P16s, effects)', 'Mutes', 'Faders', 'Names and colours', 'Other'];
+    const order = ['Preamp gain and 48V', 'Sends (in-ears, wedges, P16s, effects)', 'Mutes and routing', 'Faders', 'Names and colours', 'Other'];
     for (const cat of order) {
       const inCat = changes.filter(c => categoryOf(c.kind) === cat);
       if (!inCat.length) continue;

@@ -14,6 +14,7 @@
   </div>
   <nav class="tabs" aria-label="Sections">
     <button data-tab="status" class="tab on" aria-pressed="true">Status</button>
+    <button data-tab="troubleshoot" class="tab" aria-pressed="false">Troubleshoot</button>
     <button data-tab="history" class="tab" aria-pressed="false">History</button>
     <button data-tab="setup" class="tab" aria-pressed="false">Setup</button>
   </nav>
@@ -32,6 +33,21 @@
         <thead><tr><th>Ch</th><th>Name</th><th>On</th><th class="db">Fader</th><th class="db foh-only">Gain</th><th class="foh-only">48V</th></tr></thead>
         <tbody id="channel-rows"></tbody>
       </table>
+    </div>
+  </section>
+
+  <section id="tab-troubleshoot" class="panel-tab" hidden>
+    <div class="card">
+      <h2>What's wrong?</h2>
+      <p class="note">Pick a problem. The bridge checks both consoles and the input meters, in signal order, and lists what you need to check by hand. It never changes anything.</p>
+      <div id="problems" class="problems"></div>
+      <div id="ask" class="ask" hidden></div>
+    </div>
+    <div id="result" class="card" hidden>
+      <h2 id="result-title"></h2>
+      <p id="verdict" class="verdict"></p>
+      <ol id="steps" class="steps"></ol>
+      <p class="note">Rechecks every 2 seconds while this tab is open.</p>
     </div>
   </section>
 
