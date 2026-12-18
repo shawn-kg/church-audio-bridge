@@ -15,9 +15,10 @@ const DEFAULTS = {
   companion: { url: 'http://127.0.0.1:8000', buttons: { loadSunday: '', englishEars: '', malayalamEars: '', waves: '' } },
   // Per-console safety settings (see src/safety/limits.js): they can only make the bridge stricter.
   safety: { foh: {}, mon: {} },
-  // The hosted AI for the Ask tab (phase 4.3): 'none', 'groq' or 'gemini'. Keys are stored here in
-  // plain text (they have to be sent to the provider), in a file only this user can read.
-  ai: { provider: 'none', model: '', keys: { groq: '', gemini: '' } }
+  // The hosted AI for the Ask tab: the main provider and a backup ('gemini', 'groq' or 'none'),
+  // each with its own key and model (blank for the default). Keys are stored here in plain text
+  // (they have to be sent to the provider), in a file only this user can read.
+  ai: { provider: 'gemini', backup: 'groq', models: { groq: '', gemini: '' }, keys: { groq: '', gemini: '' } }
 };
 
 export function loadConfig(dir) {
@@ -38,8 +39,11 @@ export function loadConfig(dir) {
       buttons: { ...DEFAULTS.companion.buttons, ...saved.companion?.buttons }
     },
     safety: { foh: { ...saved.safety?.foh }, mon: { ...saved.safety?.mon } },
-    ai: { ...DEFAULTS.ai, ...saved.ai, keys: { ...DEFAULTS.ai.keys, ...saved.ai?.keys } }
+    ai: { ...DEFAULTS.ai, ...saved.ai, models: { ...DEFAULTS.ai.models, ...saved.ai?.models }, keys: { ...DEFAULTS.ai.keys, ...saved.ai?.keys } }
   };
+  // 4.3 saved one model for the one provider.
+  if (saved.ai?.model && saved.ai.provider in cfg.ai.models && !saved.ai.models) cfg.ai.models[saved.ai.provider] = saved.ai.model;
+  delete cfg.ai.model;
   // Environment overrides, for running against the simulator.
   if (process.env.BRIDGE_FOH_HOST) cfg.consoles.foh.host = process.env.BRIDGE_FOH_HOST;
   if (process.env.BRIDGE_MON_HOST) cfg.consoles.mon.host = process.env.BRIDGE_MON_HOST;

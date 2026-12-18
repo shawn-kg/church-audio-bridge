@@ -41,8 +41,8 @@ Phase 4 lets someone type what they want or what's wrong ("Blue can't hear herse
 | 4.1 | The tool layer (`src/ai/tools.js`): read tools and `propose_changes`, which returns a plan instead of writing | Done |
 | 4.2 | The fallback parser, the Ask tab running on it, and a diagnose form that uses the engine directly | Done |
 | 4.3 | The LLM provider interface (Groq, Gemini) and the agent loop, with a step limit and a time limit | Done |
-| 4.4 | The Ask tab on the LLM: answers in words as well as plans, with the parser kept as the fallback | Next |
-| 4.5 | First check at church: compare the patch, gate and tap readings with the desks; a small asked-for change outside a service, then Undo | |
+| 4.4 | The Ask tab on the LLM: answers in words as well as plans, with the parser kept as the fallback | Done |
+| 4.5 | First check at church (paste the keys, Test each, then the checks below): compare the patch, gate and tap readings with the desks; a small asked-for change outside a service, then Undo | |
 | 4.6 | Names, colours and scenes (see Decisions) | |
 
 ## The tools (4.1)
@@ -102,6 +102,25 @@ Errors come back in plain words ("the API key was refused", "the free limit was 
 **Settings → AI for the Ask tab:** pick the provider, optionally a model, and paste the key. The key is saved in `data/config.json` (readable only by the Mac mini user), is never sent back to the page, and can be removed. `GROQ_API_KEY` or `GEMINI_API_KEY` in the environment also work. **Test the connection** sends a one-line question. The Ask tab starts using the AI in 4.4.
 
 Tested here against a scripted fake AI and a local stand-in for each provider's API (request shape, headers, tool-call round trips, errors). A real call has to wait for the Mac mini, which can reach the internet.
+
+## The Ask tab on the AI (4.4)
+
+Gemini is the main provider and Groq the backup (December 2026); both are free and both have per-minute and per-day limits, far above what a Sunday needs. Either can be the main one, or turned off, in Settings.
+
+- `POST /api/ask {text, conversation?}` runs the agent loop on the main provider. If it fails (no internet, key refused, over the free limit, down), the backup is tried; if that fails too, the simple reader answers, and the page says why. `simple: true` skips the AI.
+- The answer shows as a conversation, with who answered and how many times it looked at the consoles. When the AI made a plan, the last one shows below with Apply, exactly as from Levels. Earlier plans in the same answer are not shown (the page says so).
+- Follow-ups: the last four questions and answers (text only, not tool results) go with the next question for 15 minutes, so the AI can ask "whose in-ear?" and understand "Red's". **New question** starts over.
+- The simple reader's answers (understood, not understood, already so) and its hand-off to Troubleshoot work as in 4.2.
+
+### Setting up the accounts
+
+Both are free and need no card. Leave billing off: then nothing can be charged, and requests over the limit are just refused.
+
+1. **Gemini:** at aistudio.google.com, sign in with the church's Google account, accept the terms, then **Get API key → Create API key**. The key starts with `AIza`.
+2. **Groq:** at console.groq.com, sign up (the same email, or Google sign-in), then **API Keys → Create API Key**, named e.g. "church bridge". It is shown only once; it starts with `gsk_`.
+3. On the bridge: **Settings → AI for the Ask tab**, unlock, paste each key in its box, Main = Google Gemini, Backup = Groq, **Save**, then **Test** on each.
+
+If a key is ever shared or lost, delete it on the provider's site and paste a new one. On Gemini's free tier Google may use what is sent to improve its products; the bridge only sends the question and console facts, never PINs.
 
 ## The signal-path engine
 

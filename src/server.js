@@ -12,7 +12,8 @@ import { parseHost } from './x32/client.js';
 import { channelInput, channelsOnHeadamp } from './x32/patch.js';
 import { diagnose, PROBLEMS, p16Choices, traceChoices } from './troubleshoot.js';
 import { parse } from './ai/parse.js';
-import { PROVIDERS, providerFrom } from './ai/providers.js';
+import { PROVIDERS, providerFor, providersFrom } from './ai/providers.js';
+import { runAgent, isProviderTrouble } from './ai/agent.js';
 import { runTool, toolSpecs } from './ai/tools.js';
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { GROUPS, buildSetup } from './setups.js';
@@ -122,6 +123,7 @@ export function createServer(ctx) {
   // The team PIN is entered once per browser: it unlocks that browser for 5 hours (a fixed time,
   // not extended by use). Sessions live in memory, so restarting the bridge locks everyone.
   const sessions = new Map(); // token -> expires (ms)
+  const conversations = new Map(); // Ask: id -> { messages, at }
   const tokenOf = req => {
     const m = (req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([a-f0-9]{48})`));
     return m ? m[1] : null;
@@ -306,7 +308,8 @@ export function createServer(ctx) {
           // The AI keys themselves never go back to the page.
           ai: {
             provider: ctx.config.ai.provider,
-            model: ctx.config.ai.model,
+            backup: ctx.config.ai.backup,
+            models: ctx.config.ai.models,
             hasKey: Object.fromEntries(Object.keys(PROVIDERS).map(k => [k, !!ctx.config.ai.keys[k]])),
             providers: Object.entries(PROVIDERS).map(([id, p]) => ({ id, label: p.label, defaultModel: p.defaultModel, keyUrl: p.keyUrl }))
           },
@@ -337,23 +340,28 @@ export function createServer(ctx) {
         }
         if (body.safety) ctx.config.safety = cleanSafety(body.safety);
         if (body.ai) {
+          // Checked in full before anything is kept.
           const a = body.ai;
-          if (a.provider !== undefined) {
-            if (a.provider !== 'none' && !PROVIDERS[a.provider]) return send(res, 400, { error: 'Unknown AI provider' });
-            ctx.config.ai.provider = a.provider;
+          const next = structuredClone(ctx.config.ai);
+          for (const which of ['provider', 'backup']) {
+            if (a[which] === undefined) continue;
+            if (a[which] !== 'none' && !PROVIDERS[a[which]]) return send(res, 400, { error: 'Unknown AI provider' });
+            next[which] = a[which];
           }
-          if (a.model !== undefined) {
-            const m = String(a.model).trim();
+          for (const [k, v] of Object.entries(a.models || {})) {
+            if (!(k in PROVIDERS)) continue;
+            const m = String(v ?? '').trim();
             if (m && !/^[A-Za-z0-9._:\/-]{1,80}$/.test(m)) return send(res, 400, { error: "That model name doesn't look right" });
-            ctx.config.ai.model = m;
+            next.models[k] = m;
           }
           for (const [k, v] of Object.entries(a.keys || {})) {
             if (!(k in PROVIDERS)) continue;
             // A blank key keeps the saved one; clearKeys removes it.
             if (v && !/^[\x21-\x7e]{10,200}$/.test(String(v).trim())) return send(res, 400, { error: "That API key doesn't look right" });
-            if (v) ctx.config.ai.keys[k] = String(v).trim();
+            if (v) next.keys[k] = String(v).trim();
           }
-          for (const k of a.clearKeys || []) if (k in PROVIDERS) ctx.config.ai.keys[k] = '';
+          for (const k of a.clearKeys || []) if (k in PROVIDERS) next.keys[k] = '';
+          ctx.config.ai = next;
         }
         for (const which of ['team']) {
           const pin = body.pins?.[which];
@@ -443,8 +451,14 @@ export function createServer(ctx) {
         return send(res, r.ok ? 200 : 400, r.ok ? r.result : { error: r.error });
       }
 
-      // The Ask box. For now the fallback parser reads the request (4.2); the LLM comes in 4.3/4.4.
-      // Whatever it understands goes through propose_changes or troubleshoot like any other caller.
+      // Who answers on the Ask tab.
+      if (route === 'GET /api/ask') {
+        const list = providersFrom(ctx.config.ai);
+        return send(res, 200, { ai: list.map(p => p.name) });
+      }
+
+      // The Ask box: the hosted AI (main, then backup) with the tools, and the simple reader when
+      // neither can answer. Whatever either makes goes through propose_changes and makePlan.
       if (route === 'POST /api/ask') {
         const body = await readJson(req);
         if (!authorized(req, body)) return denied(res);
@@ -452,8 +466,44 @@ export function createServer(ctx) {
         const text = String(body.text || '').trim();
         if (!text) return send(res, 400, { error: 'Type what you want.' });
         if (text.length > 500) return send(res, 400, { error: 'Keep it under 500 characters.' });
+
+        const failed = [];
+        const list = body.simple ? [] : providersFrom(ctx.config.ai, ctx.aiOptions);
+        if (list.length) {
+          // A short conversation, so the AI can ask "whose mix?" and get the answer. Only the
+          // questions and answers are kept (15 minutes, in memory), not the tool results.
+          for (const [k, v] of conversations) if (nowMs() - v.at > 15 * 60000) conversations.delete(k);
+          let convId = /^[a-f0-9]{16}$/.test(String(body.conversation || '')) && conversations.has(body.conversation) ? body.conversation : null;
+          const conv = convId ? conversations.get(convId) : { messages: [] };
+          for (const provider of list) {
+            try {
+              const r = await runAgent({ question: text, provider, ctx: toolCtx(), history: conv.messages, limits: ctx.agentLimits });
+              const answer = r.answer || 'No answer came back.';
+              conv.messages = [...conv.messages, { role: 'user', text }, { role: 'assistant', text: answer, toolCalls: [] }].slice(-8);
+              conv.at = nowMs();
+              if (!convId) { convId = crypto.randomBytes(8).toString('hex'); conversations.set(convId, conv); }
+              return send(res, 200, {
+                kind: 'answer',
+                by: provider.name,
+                answer,
+                // The page shows one plan: the last one the AI made.
+                plan: r.plans.at(-1) || null,
+                replacedPlans: Math.max(0, r.plans.length - 1),
+                looked: r.calls.filter(c => c.name !== 'propose_changes').length,
+                stopped: r.stopped,
+                notice: failed.length ? `${failed.join(' ')} ${provider.name} answered instead.` : null,
+                conversation: convId
+              });
+            } catch (e) {
+              if (!isProviderTrouble(e)) throw e;
+              failed.push(e.message);
+            }
+          }
+        }
+
+        // The simple reader.
         const p = parse(text);
-        const out = { kind: p.kind, understood: p.understood, notUnderstood: p.notUnderstood, by: 'parser' };
+        const out = { kind: p.kind, understood: p.understood, notUnderstood: p.notUnderstood, by: 'parser', notice: failed.length ? `The AI couldn't answer (${failed.join(' ')}), so the simple reader did.` : null };
         if (p.kind === 'troubleshoot') return send(res, 200, { ...out, query: p.query });
         if (p.kind !== 'changes') return send(res, 200, out);
         let plan = null;
@@ -497,9 +547,10 @@ export function createServer(ctx) {
         const body = await readJson(req);
         if (!authorized(req, body)) return denied(res);
         if (!toolLimiter()) return send(res, 429, { error: 'Too many requests; wait a minute.' });
-        let provider;
-        try { provider = providerFrom(ctx.config.ai, ctx.aiOptions); } catch (e) { return send(res, 409, { error: e.message }); }
-        if (!provider) return send(res, 409, { error: 'Pick a provider and save its API key first.' });
+        const id = body.provider || ctx.config.ai.provider;
+        if (!PROVIDERS[id]) return send(res, 400, { error: 'Pick a provider to test' });
+        const provider = providerFor(ctx.config.ai, id, ctx.aiOptions);
+        if (!provider) return send(res, 409, { error: `Save the ${PROVIDERS[id].label} API key first.` });
         const started = Date.now();
         try {
           const r = await provider.chat({ system: 'Reply with the single word OK.', messages: [{ role: 'user', text: 'Are you there?' }], tools: [], signal: AbortSignal.timeout(20000) });

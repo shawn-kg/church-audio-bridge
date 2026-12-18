@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { runAgent, SYSTEM } from '../src/ai/agent.js';
-import { groq, gemini, geminiSchema, providerFrom, ProviderError } from '../src/ai/providers.js';
+import { groq, gemini, geminiSchema, providersFrom, ProviderError } from '../src/ai/providers.js';
 import { toolSpecs } from '../src/ai/tools.js';
 import { checkPlan } from '../src/safety/rules.js';
 import { limitsFor } from '../src/safety/limits.js';
@@ -177,9 +177,11 @@ test('Gemini: function declarations in its schema subset, function responses, an
     await assert.rejects(p.chat({ system: 's', messages: [{ role: 'user', text: 'x' }], tools: [] }), e => e instanceof ProviderError && /API key was refused/.test(e.message));
   } finally { api.close(); }
   assert.deepEqual(geminiSchema({ type: 'object', additionalProperties: false, properties: { a: { type: 'string', pattern: 'x', enum: ['y'] } } }), { type: 'object', properties: { a: { type: 'string', enum: ['y'] } } });
-  assert.equal(providerFrom({ provider: 'groq', keys: { groq: '' } }), null);
-  assert.equal(providerFrom({ provider: 'none', keys: {} }), null);
-  assert.equal(providerFrom({ provider: 'gemini', model: '', keys: { gemini: 'k' } }).model, 'gemini-2.5-flash');
+  assert.deepEqual(providersFrom({ provider: 'groq', backup: 'none', keys: { groq: '' } }), []);
+  assert.deepEqual(providersFrom({ provider: 'none', backup: 'groq', keys: { groq: 'k' } }), [], 'no main provider means no AI');
+  const both = providersFrom({ provider: 'gemini', backup: 'groq', models: { gemini: '', groq: 'llama-3.1-8b-instant' }, keys: { gemini: 'k', groq: 'k2' } });
+  assert.deepEqual(both.map(p => [p.name, p.model]), [['Gemini', 'gemini-2.5-flash'], ['Groq', 'llama-3.1-8b-instant']]);
+  assert.deepEqual(providersFrom({ provider: 'gemini', backup: 'groq', keys: { gemini: '', groq: 'k2' } }).map(p => p.name), ['Groq'], 'a provider without a key is skipped');
 });
 
 test('over HTTP: AI settings never send the key back, and Test the connection works', async () => {
@@ -191,22 +193,22 @@ test('over HTTP: AI settings never send the key back, and Test the connection wo
     pins: { team: hashPin('1234') },
     companion: { url: 'http://127.0.0.1:1', buttons: { loadSunday: '', englishEars: '', malayalamEars: '', waves: '' } },
     safety: { foh: {}, mon: {} },
-    ai: { provider: 'none', model: '', keys: { groq: '', gemini: '' } }
+    ai: { provider: 'groq', backup: 'none', models: { groq: '', gemini: '' }, keys: { groq: '', gemini: '' } }
   };
   const server = createServer({ config, dataDir: dir, clients: new Map(), history: new History({ dir }), applier: {}, takeSnapshot: () => ({}), restartClients: () => {}, events: new EventEmitter(), aiOptions: { fetchBase: api.base } });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const post = (p, body) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async r => ({ status: r.status, body: await r.json() }));
   try {
-    assert.equal((await post('/api/ai/test', { pin: '1234' })).status, 409);
+    assert.equal((await post('/api/ai/test', { pin: '1234', provider: 'groq' })).status, 409);
     assert.equal((await post('/api/setup', { currentPin: '1234', ai: { provider: 'groq', keys: { groq: 'short' } } })).status, 400);
     assert.equal((await post('/api/setup', { currentPin: '1234', ai: { provider: 'openai' } })).status, 400);
-    assert.equal((await post('/api/setup', { currentPin: '1234', ai: { provider: 'groq', model: '', keys: { groq: 'gsk_live_secret_key_789' } } })).status, 200);
+    assert.equal((await post('/api/setup', { currentPin: '1234', ai: { provider: 'groq', models: { groq: '' }, keys: { groq: 'gsk_live_secret_key_789' } } })).status, 200);
     const setup = await fetch(base + '/api/setup').then(r => r.text());
     assert.ok(!setup.includes('gsk_live_secret_key_789'));
     assert.deepEqual(JSON.parse(setup).ai.hasKey, { groq: true, gemini: false });
     assert.equal((await post('/api/ai/test', { pin: '0000' })).status, 403);
-    const t = await post('/api/ai/test', { pin: '1234' });
+    const t = await post('/api/ai/test', { pin: '1234', provider: 'groq' });
     assert.equal(t.status, 200, JSON.stringify(t.body));
     assert.deepEqual([t.body.provider, t.body.reply], ['Groq', 'OK']);
     assert.equal(api.got[0].headers.authorization, 'Bearer gsk_live_secret_key_789');
@@ -218,5 +220,70 @@ test('over HTTP: AI settings never send the key back, and Test the connection wo
     assert.equal(JSON.parse(await fetch(base + '/api/setup').then(r => r.text())).ai.hasKey.groq, true);
     await post('/api/setup', { currentPin: '1234', ai: { clearKeys: ['groq'] } });
     assert.equal(JSON.parse(await fetch(base + '/api/setup').then(r => r.text())).ai.hasKey.groq, false);
+  } finally { server.close(); api.close(); }
+});
+
+test('over HTTP: Ask uses the main AI, then the backup, then the simple reader; follow-ups keep the conversation', async () => {
+  // One stand-in serves both APIs: /models/... is Gemini, /chat/completions is Groq.
+  let geminiDown = false;
+  let groqDown = false;
+  const api = await mockApi((n, req) => {
+    if (req.url.startsWith('/models/')) {
+      if (geminiDown) return [429, { error: { message: 'Resource exhausted.' } }];
+      const last = req.body.contents.at(-1);
+      if (last.parts[0].functionResponse) return [200, { candidates: [{ content: { parts: [{ text: "The plan turns the keys up 3 dB in Red's in-ear. Press Apply to make it." }] } }] }];
+      if (/whose/i.test(JSON.stringify(req.body.contents)) && req.body.contents.length > 1) {
+        // The follow-up: the earlier question and answer came along.
+        return [200, { candidates: [{ content: { parts: [{ functionCall: { name: 'propose_changes', args: { title: 'Red: more keys', changes: [{ console: 'mon', target: 'ch/17', setting: 'send_level', bus: 5, change_db: 3, reason: 'Red wants more keys' }] } } }] } }] }];
+      }
+      return [200, { candidates: [{ content: { parts: [{ text: 'Whose in-ear do you mean?' }] } }] }];
+    }
+    if (groqDown) return [503, { error: { message: 'Over capacity.' } }];
+    return [200, { choices: [{ message: { content: 'Groq here: everything looks fine.' } }] }];
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-ask-ai-'));
+  const config = {
+    port: 0,
+    consoles: { foh: { label: 'FOH X32', host: 'x' }, mon: { label: 'Monitor X32', host: 'y' } },
+    pins: { team: hashPin('1234') },
+    companion: { url: 'http://127.0.0.1:1', buttons: { loadSunday: '', englishEars: '', malayalamEars: '', waves: '' } },
+    safety: { foh: {}, mon: {} },
+    ai: { provider: 'gemini', backup: 'groq', models: { groq: '', gemini: '' }, keys: { groq: 'gsk_test_key_123', gemini: 'AIza_test_key_456' } }
+  };
+  const clients = new Map([['foh', church('foh')], ['mon', church('mon')]]);
+  const server = createServer({ config, dataDir: dir, clients, history: new History({ dir }), applier: {}, takeSnapshot: () => ({}), restartClients: () => {}, events: new EventEmitter(), aiOptions: { fetchBase: api.base } });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (p, body) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async r => ({ status: r.status, body: await r.json() }));
+  try {
+    assert.deepEqual((await fetch(base + '/api/ask').then(r => r.json())).ai, ['Gemini', 'Groq']);
+    const q1 = await post('/api/ask', { pin: '1234', text: 'more keys in my ears' });
+    assert.deepEqual([q1.body.kind, q1.body.by, q1.body.answer, q1.body.plan], ['answer', 'Gemini', 'Whose in-ear do you mean?', null]);
+    assert.match(q1.body.conversation, /^[a-f0-9]{16}$/);
+
+    const q2 = await post('/api/ask', { pin: '1234', text: "Red's", conversation: q1.body.conversation });
+    assert.equal(q2.body.by, 'Gemini');
+    assert.match(q2.body.answer, /Press Apply/);
+    assert.equal(q2.body.plan.changes.length, 1);
+    assert.match(q2.body.plan.title, /^Ask: /);
+    const sent = api.got.filter(g => g.url.startsWith('/models/')).at(-2).body.contents;
+    assert.deepEqual(sent.slice(0, 3).map(c => [c.role, c.parts[0].text]), [['user', 'more keys in my ears'], ['model', 'Whose in-ear do you mean?'], ['user', "Red's"]]);
+
+    geminiDown = true;
+    const q3 = await post('/api/ask', { pin: '1234', text: 'Is everything OK?' });
+    assert.deepEqual([q3.body.by, q3.body.answer], ['Groq', 'Groq here: everything looks fine.']);
+    assert.match(q3.body.notice, /Gemini: the free limit was reached.*Groq answered instead/);
+
+    groqDown = true;
+    const q4 = await post('/api/ask', { pin: '1234', text: 'mute channel 8' });
+    assert.deepEqual([q4.body.by, q4.body.kind], ['parser', 'changes']);
+    assert.match(q4.body.notice, /simple reader did/);
+    assert.equal(q4.body.plan.changes[0].path, '/ch/08/mix/on');
+
+    // Asking for the simple reader skips the AI.
+    const before = api.got.length;
+    assert.equal((await post('/api/ask', { pin: '1234', text: 'mute channel 8', simple: true })).body.by, 'parser');
+    assert.equal(api.got.length, before);
+    assert.equal((await post('/api/ask', { text: 'hi' })).status, 403);
   } finally { server.close(); api.close(); }
 });

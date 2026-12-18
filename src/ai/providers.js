@@ -145,13 +145,20 @@ export function gemini({ apiKey, model = 'gemini-2.5-flash', baseUrl = 'https://
 }
 
 export const PROVIDERS = {
-  groq: { label: 'Groq', make: groq, defaultModel: 'llama-3.3-70b-versatile', keyUrl: 'console.groq.com/keys' },
-  gemini: { label: 'Google Gemini', make: gemini, defaultModel: 'gemini-2.5-flash', keyUrl: 'aistudio.google.com/apikey' }
+  gemini: { label: 'Google Gemini', make: gemini, defaultModel: 'gemini-2.5-flash', keyUrl: 'aistudio.google.com/apikey' },
+  groq: { label: 'Groq', make: groq, defaultModel: 'llama-3.3-70b-versatile', keyUrl: 'console.groq.com/keys' }
 };
 
-/** The provider from the settings, or null when none is set up. */
-export function providerFrom(ai, { fetchBase } = {}) {
-  const p = PROVIDERS[ai?.provider];
-  if (!p || !ai.keys?.[ai.provider]) return null;
-  return p.make({ apiKey: ai.keys[ai.provider], model: ai.model || p.defaultModel, ...(fetchBase ? { baseUrl: fetchBase } : {}) });
+/** One provider from the settings, or null when it has no key. */
+export function providerFor(ai, id, { fetchBase } = {}) {
+  const p = PROVIDERS[id];
+  if (!p || !ai?.keys?.[id]) return null;
+  return p.make({ apiKey: ai.keys[id], model: ai.models?.[id] || p.defaultModel, ...(fetchBase ? { baseUrl: fetchBase } : {}) });
+}
+
+/** The providers to try, in order: the main one, then the backup. Empty when no AI is set up. */
+export function providersFrom(ai, opts) {
+  if (!ai || ai.provider === 'none') return [];
+  const ids = [ai.provider, ai.backup].filter((id, i, a) => id && id !== 'none' && a.indexOf(id) === i);
+  return ids.map(id => providerFor(ai, id, opts)).filter(Boolean);
 }

@@ -153,12 +153,14 @@
   <section id="tab-ask" class="panel-tab" hidden>
     <div class="card">
       <h2>Ask</h2>
-      <p class="note">Type what you want in plain words. The bridge turns it into a plan to review, or runs the right check. Nothing changes until you review the plan and press Apply. It understands faders, mutes and sends, and problems like "Blue can't hear herself". EQ, gain, 48V and routing stay on the desk.</p>
+      <p class="note">Ask a question or say what you want in plain words. The bridge looks at both consoles and answers, or makes a plan to review. Nothing changes until you review the plan and press Apply. It can change faders, mutes and sends; EQ, gain, 48V and routing stay on the desk.</p>
+      <p id="ask-who" class="note"></p>
       <form id="ask-form" class="form ask-form">
         <label for="ask-text" class="sr">What do you want?</label>
         <textarea id="ask-text" name="text" rows="2" maxlength="500" placeholder="In Red's ears: more keys, less bass" required></textarea>
         <div class="ask-row">
           <button class="btn primary" type="submit">Ask</button>
+          <button id="ask-new" class="btn" type="button" hidden>New question</button>
         </div>
       </form>
       <div class="examples" aria-label="Examples">
@@ -170,8 +172,11 @@
         <button type="button" class="chip">Spotify off</button>
         <button type="button" class="chip">Blue can't hear herself</button>
         <button type="button" class="chip">Joji can't hear the keys</button>
+        <button type="button" class="chip">What's in Yellow's mix?</button>
+        <button type="button" class="chip">Is anything muted that shouldn't be?</button>
       </div>
       <p id="ask-msg" class="msg" role="status"></p>
+      <div id="ask-thread" class="ask-thread" aria-live="polite"></div>
       <div id="ask-reply" class="ask-reply" hidden>
         <div id="ask-got" hidden><h3>Understood</h3><ul id="ask-understood"></ul></div>
         <div id="ask-missed" hidden><h3>Not understood</h3><ul id="ask-not"></ul></div>
@@ -238,12 +243,10 @@
         <label>Load Malayalam Ears button <input name="b_malayalamEars" placeholder="page/row/column" autocomplete="off"></label>
         <label>Waves button <input name="b_waves" placeholder="page/row/column" autocomplete="off"></label>
         <h3>AI for the Ask tab</h3>
-        <p class="note">A free hosted AI reads questions on the Ask tab and looks at the consoles through the bridge's tools. Only the question and console facts (names, levels, mutes, routing) are sent to it, never PINs. It can only propose plans: a person still applies every change. Without one, Ask uses the simple reader.</p>
-        <label>Provider <select name="aiProvider" id="ai-provider"><option value="none">None (simple reader only)</option></select></label>
-        <label>Model (blank for the default) <input name="aiModel" id="ai-model" autocomplete="off"></label>
-        <label>API key <input name="aiKey" id="ai-key" type="password" autocomplete="off" placeholder="Leave blank to keep the saved key"></label>
-        <p id="ai-key-note" class="note"></p>
-        <div class="ask-row"><button id="ai-test" class="btn" type="button">Test the connection</button><button id="ai-clear" class="btn" type="button">Remove the saved key</button></div>
+        <p class="note">A free hosted AI reads questions on the Ask tab and looks at the consoles through the bridge's tools. The backup is tried when the main one is down or over its free limit; when neither answers, the simple reader does. Only the question and console facts (names, levels, mutes, routing) are sent, never PINs. It can only propose plans: a person still applies every change.</p>
+        <label>Main <select name="aiProvider" id="ai-provider"></select></label>
+        <label>Backup <select name="aiBackup" id="ai-backup"></select></label>
+        <div id="ai-keys"></div>
         <p id="ai-msg" class="msg" role="status"></p>
         <button class="btn primary" type="submit">Save</button>
         <p id="setup-msg" class="msg" role="status"></p>

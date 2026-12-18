@@ -98,6 +98,7 @@
     if (t === 'startup') loadStartup();
     if (t === 'levels') loadLevels();
     if (t === 'troubleshoot') loadTroubleshoot();
+    if (t === 'ask') loadAskWho();
     if (t === 'history') loadHistory();
     if (t === 'setup') loadSetup();
   }
@@ -578,35 +579,81 @@
     $('#ask-text').value = b.textContent;
     $('#ask-text').focus();
   }));
+  let conversation = null;
+  async function loadAskWho() {
+    try {
+      const { ai } = await api('/api/ask');
+      $('#ask-who').textContent = ai.length
+        ? `Answers come from ${ai[0]}${ai[1] ? ` (${ai[1]} as backup)` : ''}, and the simple reader when neither can.`
+        : 'No AI is set up (Settings), so the simple reader answers: faders, mutes, sends and the Troubleshoot checks.';
+    } catch { /* offline */ }
+  }
+  function bubble(cls, text, ...extra) {
+    const d = el('div', `bubble ${cls}`, text);
+    for (const x of extra) if (x) d.append(x);
+    $('#ask-thread').append(d);
+    return d;
+  }
+  $('#ask-new').addEventListener('click', () => {
+    conversation = null;
+    $('#ask-thread').replaceChildren();
+    $('#ask-reply').hidden = true;
+    $('#ask-msg').textContent = '';
+    $('#ask-new').hidden = true;
+    if ($('#plan-card').closest('#tab-ask')) { $('#plan-card').hidden = true; $('#result-card').hidden = true; }
+    $('#ask-text').focus();
+  });
   $('#ask-form').addEventListener('submit', async e => {
     e.preventDefault();
     const f = e.target;
     const msg = $('#ask-msg');
+    const text = f.text.value.trim();
+    if (!text) return;
     msg.className = 'msg';
-    msg.textContent = 'Reading…';
+    msg.textContent = 'Looking at the consoles… (this can take up to a minute)';
     $('#ask-reply').hidden = true;
+    const submit = f.querySelector('button[type=submit]');
+    submit.disabled = true;
     if ($('#plan-card').closest('#tab-ask')) { $('#plan-card').hidden = true; $('#result-card').hidden = true; }
     try {
-      const r = await act('/api/ask', { text: f.text.value });
+      const r = await act('/api/ask', { text, conversation });
+      f.text.value = '';
+      bubble('q', text);
+      $('#ask-new').hidden = false;
+      msg.textContent = '';
+      const notice = r.notice ? el('span', 'notice', r.notice) : null;
+      if (r.kind === 'answer') {
+        conversation = r.conversation;
+        const bits = [`${r.by}`];
+        if (r.looked) bits.push(`looked at the consoles ${r.looked} time${r.looked === 1 ? '' : 's'}`);
+        if (r.replacedPlans) bits.push('only its last plan is shown');
+        bubble('a', r.answer, el('span', 'meta', bits.join(' · ')), notice);
+        if (r.plan) {
+          afterApply = null;
+          renderPlan(r.plan, $('#tab-ask'));
+          $('#plan-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return;
+      }
+      // The simple reader.
+      conversation = null;
       $('#ask-reply').hidden = false;
       listInto('#ask-got', '#ask-understood', r.understood);
       listInto('#ask-missed', '#ask-not', [...(r.notUnderstood || []), ...(r.refused || []).map(x => `${x.what}: ${x.reason}`)]);
       listInto('#ask-same', '#ask-already', (r.alreadySo || []).map(x => `${x.what}: ${x.reason}`));
-      if (r.kind === 'troubleshoot') {
-        msg.textContent = 'Opening the check on the Troubleshoot tab…';
-        openCheck(r.query);
-      } else if (r.kind === 'changes' && r.plan) {
-        msg.textContent = 'Here is the plan. Nothing has changed yet.';
+      const say = r.kind === 'troubleshoot' ? 'Opening the check on the Troubleshoot tab.'
+        : r.kind === 'changes' && r.plan ? 'Here is the plan. Nothing has changed yet.'
+        : r.kind === 'changes' ? 'Nothing to change: the consoles already match, or the change was refused.'
+        : 'Not sure what to do. Try one of the examples, or use the Levels and Troubleshoot tabs.';
+      bubble('a', say, el('span', 'meta', 'Simple reader'), notice);
+      if (r.kind === 'troubleshoot') openCheck(r.query);
+      else if (r.plan) {
         afterApply = null;
         renderPlan(r.plan, $('#tab-ask'));
         $('#plan-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      } else if (r.kind === 'changes') {
-        msg.textContent = 'Nothing to change: the consoles already match, or the change was refused.';
-      } else {
-        msg.className = 'msg err';
-        msg.textContent = 'Not sure what to do. Try one of the examples, or use the Levels and Troubleshoot tabs.';
       }
     } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
+    finally { submit.disabled = false; }
   });
 
   /* ---------- history ---------- */
@@ -645,12 +692,7 @@
     for (const k of ['loadSunday', 'englishEars', 'malayalamEars', 'waves']) f[`b_${k}`].value = s.companion?.buttons?.[k] || '';
     session.hasPin = s.hasTeamPin;
     aiSettings = s.ai;
-    const sel = $('#ai-provider');
-    sel.replaceChildren(new Option('None (simple reader only)', 'none'), ...s.ai.providers.map(p => new Option(p.label, p.id)));
-    sel.value = s.ai.provider;
-    f.aiModel.value = s.ai.model || '';
-    f.aiKey.value = '';
-    showAiProvider();
+    renderAi();
     renderSession();
     for (const cid of ['foh', 'mon']) {
       const l = s.safety[cid];
@@ -672,34 +714,51 @@
   }
   // The safety settings from the form; an empty box means "use the built-in limit".
   let aiSettings = null;
-  function showAiProvider() {
-    const id = $('#ai-provider').value;
-    const p = aiSettings?.providers.find(x => x.id === id);
-    $('#ai-model').placeholder = p ? p.defaultModel : '';
-    $('#ai-model').disabled = $('#ai-key').disabled = !p;
-    $('#ai-key-note').textContent = !p ? '' : `${aiSettings.hasKey[id] ? 'A key is saved.' : 'No key saved yet.'} Get a free key at ${p.keyUrl}.`;
-    $('#ai-clear').hidden = !p || !aiSettings.hasKey[id];
-    $('#ai-test').hidden = !p;
+  function renderAi() {
+    const a = aiSettings;
+    const opts = none => [new Option(none, 'none'), ...a.providers.map(p => new Option(p.label, p.id))];
+    $('#ai-provider').replaceChildren(...opts('None (simple reader only)'));
+    $('#ai-provider').value = a.provider;
+    $('#ai-backup').replaceChildren(...opts('No backup'));
+    $('#ai-backup').value = a.backup;
+    $('#ai-keys').replaceChildren(...a.providers.map(p => {
+      const fs = el('fieldset', 'ai-provider');
+      fs.append(el('legend', null, p.label));
+      const key = el('label', null, 'API key ');
+      const ki = el('input');
+      Object.assign(ki, { name: `aiKey_${p.id}`, type: 'password', autocomplete: 'off', placeholder: a.hasKey[p.id] ? 'Saved. Leave blank to keep it' : 'Paste the key' });
+      key.append(ki);
+      const model = el('label', null, 'Model (blank for the default) ');
+      const mi = el('input');
+      Object.assign(mi, { name: `aiModel_${p.id}`, autocomplete: 'off', placeholder: p.defaultModel, value: a.models?.[p.id] || '' });
+      model.append(mi);
+      const note = el('p', 'note', `${a.hasKey[p.id] ? 'A key is saved.' : 'No key saved yet.'} Free key: ${p.keyUrl}`);
+      const row = el('div', 'ask-row');
+      const test = el('button', 'btn', 'Test');
+      test.type = 'button';
+      test.hidden = !a.hasKey[p.id];
+      test.addEventListener('click', () => testAi(p));
+      const clear = el('button', 'btn', 'Remove the key');
+      clear.type = 'button';
+      clear.hidden = !a.hasKey[p.id];
+      clear.addEventListener('click', async () => {
+        if (!confirm(`Remove the saved ${p.label} key?`)) return;
+        try { await act('/api/setup', { ai: { clearKeys: [p.id] } }); loadSetup(); } catch (e) { aiMsg(e.message, true); }
+      });
+      row.append(test, clear);
+      fs.append(key, model, note, row);
+      return fs;
+    }));
   }
-  $('#ai-provider').addEventListener('change', showAiProvider);
-  $('#ai-test').addEventListener('click', async () => {
-    const msg = $('#ai-msg');
-    msg.className = 'msg';
-    msg.textContent = 'Asking… (save first if you changed anything)';
+  function aiMsg(text, bad) { const m = $('#ai-msg'); m.className = `msg${bad ? ' err' : ' ok'}`; m.textContent = text; }
+  async function testAi(p) {
+    $('#ai-msg').className = 'msg';
+    $('#ai-msg').textContent = `Asking ${p.label}…`;
     try {
-      const r = await act('/api/ai/test');
-      msg.className = 'msg ok';
-      msg.textContent = `${r.provider} (${r.model}) answered in ${(r.ms / 1000).toFixed(1)} s.`;
-    } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
-  });
-  $('#ai-clear').addEventListener('click', async () => {
-    const id = $('#ai-provider').value;
-    if (!confirm('Remove the saved API key?')) return;
-    try {
-      await act('/api/setup', { ai: { clearKeys: [id] } });
-      loadSetup();
-    } catch (e) { $('#ai-msg').className = 'msg err'; $('#ai-msg').textContent = e.message; }
-  });
+      const r = await act('/api/ai/test', { provider: p.id });
+      aiMsg(`${r.provider} (${r.model}) answered in ${(r.ms / 1000).toFixed(1)} s.`);
+    } catch (e) { aiMsg(e.message, true); }
+  }
 
   function safetyFromForm(f) {
     const num = v => (String(v).trim() === '' ? undefined : Number(String(v).replace('+', '')));
@@ -748,7 +807,12 @@
             buttons: Object.fromEntries(['loadSunday', 'englishEars', 'malayalamEars', 'waves'].map(k => [k, f[`b_${k}`].value]))
           },
           safety: safetyFromForm(f),
-          ai: { provider: f.aiProvider.value, model: f.aiModel.value, keys: f.aiKey.value && f.aiProvider.value !== 'none' ? { [f.aiProvider.value]: f.aiKey.value } : {} },
+          ai: {
+            provider: f.aiProvider.value,
+            backup: f.aiBackup.value,
+            models: Object.fromEntries(aiSettings.providers.map(p => [p.id, f[`aiModel_${p.id}`].value])),
+            keys: Object.fromEntries(aiSettings.providers.map(p => [p.id, f[`aiKey_${p.id}`].value]))
+          },
           currentPin: f.currentPin.value || undefined
         })
       });

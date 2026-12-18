@@ -180,3 +180,14 @@ fieldset.safety legend { padding: 0 6px; font-weight: 600; }
 .pin-dialog input { width: 100%; box-sizing: border-box; }
 .pin-dialog .form { display: grid; gap: 10px; }
 .form select { background: var(--bg); border: 1px solid var(--edge); border-radius: 8px; padding: 9px 10px; font-size: 16px; color: var(--ink); }
+
+/* Ask: the conversation */
+.ask-thread { display: grid; gap: 10px; margin-top: 8px; }
+.ask-thread:empty { display: none; }
+.bubble { border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble.q { background: var(--surface-2); justify-self: end; max-width: 90%; }
+.bubble.a { border: 1px solid var(--edge); }
+.bubble .meta { display: block; margin-top: 6px; color: var(--muted); font-size: 13px; white-space: normal; }
+.bubble .notice { display: block; margin-top: 6px; color: var(--warn, #e0b341); font-size: 13px; white-space: normal; }
+.ai-provider { border: 1px solid var(--edge); border-radius: 8px; padding: 10px; display: grid; gap: 8px; margin-bottom: 10px; }
+.ai-provider legend { padding: 0 4px; color: var(--ink); }
