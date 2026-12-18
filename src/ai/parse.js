@@ -157,30 +157,64 @@ const EACH = cid => (cid === 'both' ? ['foh', 'mon'] : [cid || 'foh']);
 
 const COLOR_WORDS = { red: 'red', green: 'green', yellow: 'yellow', blue: 'blue', magenta: 'magenta', purple: 'magenta', pink: 'magenta', cyan: 'cyan', 'light blue': 'cyan', white: 'white', none: 'off', 'no colour': 'off', 'no color': 'off', off: 'off' };
 
-/** Scene recall or save → {kind: 'scene', scene: {...}}, for the server to look up and plan. */
+/** Scene recalls and saves → {kind: 'scene', scenes: [...]}, for the server to look up and plan. */
+const RECALL = /\b(?:recall|load|go to|switch to|bring up|open|pull up|run|put on|use)\b/;
+const SAVE = /\b(?:save|store|keep)\b/;
+const SCENE_FILLER = /\b(?:please|can you|could you|i want to|let's|then|also|recall|load|go to|switch to|bring up|open|pull up|run|put on|use|the|our|a|an|scenes?|snapshots?|one|on|for|in|at)\b/g;
+
+/** "load the Sunday scene on FOH and English Ears on the monitor console": one part per console. */
+function sceneParts(s) {
+  const bits = s.split(/\s*(?:[;,]|\band then\b|\bthen\b|\band\b|&)\s*/).filter(Boolean);
+  const parts = [];
+  for (const b of bits) {
+    // A part with no console, verb, number or "scene" of its own belongs to the name before it
+    // ("Praise and Worship").
+    const own = consoleOf(b).console || RECALL.test(b) || SAVE.test(b) || /\b(?:scene|snapshot)s?\b|\d/.test(b);
+    // ...and so does one after a part that named neither a console, a number nor "scene"
+    // ("load Praise and Worship on FOH").
+    const prev = parts[parts.length - 1];
+    const prevOpen = prev !== undefined && !consoleOf(prev).console && !/\b(?:scene|snapshot)s?\b|\d/.test(prev);
+    if (prev !== undefined && (!own || (prevOpen && !RECALL.test(b)))) parts[parts.length - 1] += ` and ${b}`;
+    else parts.push(b);
+  }
+  return parts;
+}
+
 function sceneOf(raw, s) {
   if (!/\b(?:scene|snapshot)s?\b/.test(s) && !/^(?:please )?(?:recall|load)\b/.test(s) && !/^(?:please )?save\b.*\bas\b/.test(s)) return null;
+  if (SAVE.test(s) && !RECALL.test(s)) return saveOf(raw, s);
+  const scenes = [];
+  const understood = [];
+  for (const part of sceneParts(s)) {
+    const { console: cid, rest } = consoleOf(part);
+    const slotM = rest.match(/\b(?:scene|slot|number|no\.?) ?#?(\d{1,2})\b/) || rest.match(/^\D*?\b(\d{1,2})\b\D*$/);
+    const slot = slotM ? +slotM[1] : undefined;
+    let name;
+    if (slot === undefined) {
+      const q = part.match(/["'“”‘’]([^"'“”‘’]{1,24})["'“”‘’]/);
+      name = (q ? q[1] : rest.replace(SCENE_FILLER, ' ')).replace(/\s+/g, ' ').trim();
+      if (!name) {
+        // "... and on the monitor console": the same scene on another desk.
+        if (scenes.length && cid) { scenes.push({ ...scenes[scenes.length - 1], console: cid }); understood.push(`The same on ${ON(cid)}`); continue; }
+        return { kind: 'unknown', understood: [], notUnderstood: ['Which scene? Give its number or its name.'] };
+      }
+    }
+    scenes.push({ action: 'recall', console: cid, slot, name });
+    understood.push(`Recall ${slot !== undefined ? `scene ${slot}` : `the scene "${name}"`}${cid ? ` on ${ON(cid)}` : ''}`);
+  }
+  return { kind: 'scene', scenes, understood, notUnderstood: [] };
+}
+
+function saveOf(raw, s) {
   const { console: cid, rest } = consoleOf(s);
   const slotM = rest.match(/\b(?:scene|slot|number) ?#?(\d{1,2})\b/);
   const slot = slotM ? +slotM[1] : undefined;
-  if (/\b(?:recall|load|go to|switch to|bring up|open|pull up|run)\b/.test(rest)) {
-    let name;
-    if (slot === undefined) {
-      const q = raw.match(/["'“”‘’]([^"'“”‘’]{1,24})["'“”‘’]/);
-      name = q ? q[1] : rest.replace(/\b(?:please|can you|could you|recall|load|go to|switch to|bring up|open|pull up|run|the|our|a|scenes?|snapshots?|on|for|both)\b/g, ' ').replace(/\s+/g, ' ').trim();
-      if (!name) return { kind: 'unknown', understood: [], notUnderstood: ['Which scene? Give its number or its name.'] };
-    }
-    return { kind: 'scene', scene: { action: 'recall', console: cid, slot, name }, understood: [`Recall ${slot !== undefined ? `scene ${slot}` : `the scene "${name}"`}${cid ? ` on ${ON(cid)}` : ''}`], notUnderstood: [] };
-  }
-  if (/\b(?:save|store|keep|snapshot)\b/.test(rest)) {
-    const nm = raw.match(/\b(?:as|called|named|name it)\s+["'“”‘’]?([^"'“”‘’]{1,40}?)["'“”‘’]?\s*(?:(?:in|into|to|on)\s+(?:slot|scene)\s*\d{1,2}|(?:on|for)\s+the\s+\w+(?:\s+x32)?)?\s*[.!]?$/i);
-    const name = nm ? nm[1].trim() : '';
-    if (!cid) return { kind: 'unknown', understood: [], notUnderstood: ['Save which console: the FOH X32, the monitor X32, or both?'] };
-    if (!name) return { kind: 'unknown', understood: [], notUnderstood: ['What should the scene be called? Say "save the FOH scene as Sunday".'] };
-    if (name.length > 24) return { kind: 'unknown', understood: [], notUnderstood: ['A scene name is at most 24 characters.'] };
-    return { kind: 'scene', scene: { action: 'save', console: cid, slot, name }, understood: [`Save ${ON(cid)} as ${cid === 'both' ? 'they are' : 'it is'} now into ${slot !== undefined ? `scene ${slot}` : 'the first empty scene'}, called "${name}"`], notUnderstood: [] };
-  }
-  return { kind: 'unknown', understood: [], notUnderstood: ['Recall a scene or save one? Say "recall scene 3 on the FOH" or "save the monitor scene as Youth night".'] };
+  const nm = raw.match(/\b(?:as|called|named|name it)\s+["'“”‘’]?([^"'“”‘’]{1,40}?)["'“”‘’]?\s*(?:(?:in|into|to|on)\s+(?:slot|scene)\s*\d{1,2}|(?:on|for)\s+(?:the\s+)?\w+(?:\s+(?:x32|desk|console)s?)?)?\s*[.!]?$/i);
+  const name = nm ? nm[1].trim() : '';
+  if (!cid) return { kind: 'unknown', understood: [], notUnderstood: ['Save which console: the FOH X32, the monitor X32, or both?'] };
+  if (!name) return { kind: 'unknown', understood: [], notUnderstood: ['What should the scene be called? Say "save the FOH scene as Sunday".'] };
+  if (name.length > 24) return { kind: 'unknown', understood: [], notUnderstood: ['A scene name is at most 24 characters.'] };
+  return { kind: 'scene', scenes: [{ action: 'save', console: cid, slot, name }], understood: [`Save ${ON(cid)} as ${cid === 'both' ? 'they are' : 'it is'} now into ${slot !== undefined ? `scene ${slot}` : 'the first empty scene'}, called "${name}"`], notUnderstood: [] };
 }
 
 /** One strip a name or colour goes on, as propose_changes targets. */
@@ -196,22 +230,51 @@ function labelTarget(t) {
   return { error: `Couldn't tell which strip ${t.label} is.` };
 }
 
-/** "rename channel 5 to Choir", "call DCA 3 Keys" → names. */
-function nameOf(raw, s0) {
-  const where = consoleOf(s0);
-  const s = where.console ? where.rest.replace(/\s+/g, ' ').trim() : s0;
-  const m = s.match(/^(?:please |can you |could you )?(?:rename|name|call|label)\b(.+?)\b(?:to|as)\b(.+)$/) || s.match(/^(?:please |can you |could you )?(?:rename|name|call|label)\s+((?:the )?(?:channel|ch\.?|dca|bus|mix|matrix|mtx|aux ?in(?:put)?) ?\d{1,2})\s+(.+)$/);
+/** "rename channel 5 to Choir", "change channel 13's name on both to Choir" → names. */
+const PRE = '^(?:please |can you |could you |i want to |let\'s )?';
+const NAME_FORMS = [
+  // rename channel 5 to Choir / call DCA 3 Keys (below) / name ch 12 as Lead
+  new RegExp(`${PRE}(?:rename|name|call|label|relabel)\\s+(.+?)\\s+(?:to|as)\\s+(.+)$`),
+  // change the name of channel 13 (on both) to Choir
+  new RegExp(`${PRE}(?:change|set|make|update|switch|put)\\s+(?:the )?name (?:of|for|on)\\s+(.+?)\\s+(?:to|as|into)\\s+(.+)$`),
+  // change channel 13's name (on both) to Choir / channel 13 name to Choir
+  new RegExp(`${PRE}(?:(?:change|set|make|update|switch|put)\\s+)?(?:the )?(.+?)(?:'s|s)? name((?:\\s+(?:on|for|in)\\s+.+?)?)\\s+(?:to|as|into|=)\\s+(.+)$`),
+  new RegExp(`${PRE}(?:rename|name|call|label)\\s+((?:the )?(?:channel|ch\\.?|dca|bus|mix|matrix|mtx|aux ?in(?:put)?) ?\\d{1,2})\\s+(.+)$`)
+];
+const CONSOLE_TAIL = /\s+(?:on|for|in|at)\s+(?:both(?: (?:the )?(?:consoles|desks|x32s|mixers|boards))?|the two (?:consoles|desks)|(?:the )?(?:foh|front of house|monitors?|mon)(?: (?:x32|desk|console|mixer|board))?)\s*[.!]?$/;
+
+function nameOf(raw, s) {
+  let m;
+  let target;
+  let middle = '';
+  let nameText;
+  for (const re of NAME_FORMS) {
+    m = s.match(re);
+    if (!m) continue;
+    if (m.length === 4) [, target, middle, nameText] = m;
+    else [, target, nameText] = m;
+    break;
+  }
   if (!m) return null;
+  // Which console: said with the strip ("monitor channel 9", "channel 13 on both"),
+  // or at the very end, after the name ("... to Choir on both").
+  let where = consoleOf(`${target} ${middle}`);
+  const tail = nameText.match(CONSOLE_TAIL);
+  if (tail) {
+    if (!where.console) where = { ...consoleOf(tail[0]), rest: where.rest };
+    nameText = nameText.slice(0, tail.index);
+  }
   const cid = where.console;
-  const { targets } = targetsOf(m[1]);
+  const { targets } = targetsOf((where.console ? where.rest : target).replace(/\b(\d{1,2})(?:'s|s)\b/g, '$1'));
   const good = targets.filter(t => !t.bad);
   if (good.length !== 1) return { kind: 'unknown', understood: [], notUnderstood: ['Name one channel, DCA, bus or matrix at a time, like "rename channel 5 to Choir".'] };
   const r = labelTarget(good[0]);
   if (r.error) return { kind: 'unknown', understood: [], notUnderstood: [r.error] };
   if (r.targets.length !== 1) return { kind: 'unknown', understood: [], notUnderstood: [`${good[0].label} is ${r.targets.length} channels; name one at a time.`] };
   // The name keeps the case it was typed in.
-  const at = raw.toLowerCase().lastIndexOf(m[2].trim());
-  const name = (at >= 0 ? raw.slice(at, at + m[2].trim().length) : m[2]).trim().replace(/^["'“”‘’]|["'“”‘’.]$/g, '').trim();
+  const want = nameText.trim();
+  const at = raw.toLowerCase().lastIndexOf(want);
+  const name = (at >= 0 ? raw.slice(at, at + want.length) : want).trim().replace(/^["'“”‘’]|["'“”‘’.!]$/g, '').trim();
   if (!name || name.length > 12) return { kind: 'unknown', understood: [], notUnderstood: [`A name is 1 to 12 characters${name ? `; "${name}" is ${name.length}` : ''}.`] };
   const title = raw.trim().replace(/\s+/g, ' ').slice(0, 70);
   return { kind: 'changes', title, input: { title, changes: EACH(cid).map(con => ({ console: con, target: r.targets[0], setting: 'name', name, reason: title })) }, understood: [`${good[0].label} on ${ON(cid || 'foh')}: name it "${name}"`], notUnderstood: [] };
@@ -227,7 +290,7 @@ function colourOf(raw, s0) {
   // "turn channel 5 off" is a mute, not a colour.
   if (m[2] === 'off' && !/\bcolou?r\b/.test(s)) return null;
   const cid = where.console;
-  const { targets } = targetsOf(m[1].replace(/\b(?:the )?colou?r of\b/, ' '));
+  const { targets } = targetsOf(m[1].replace(/\b(?:the )?colou?r (?:of|for|on)\b/, ' ').replace(/\b(\d{1,2})(?:'s|s)\b/g, '$1').replace(/(?:'s)? colou?r\b/, ' '));
   const good = targets.filter(t => !t.bad);
   if (!good.length) return null;
   const color = COLOR_WORDS[m[2]] + (m[3] && COLOR_WORDS[m[2]] !== 'off' ? '_inv' : '');
@@ -311,7 +374,7 @@ function problemOf(s) {
  * Read one request.
  * @param {string} text
  * @returns {{kind: 'changes', title: string, input: object, understood: string[], notUnderstood: string[]}
- *   | {kind: 'scene', scene: {action: 'recall'|'save', console?: string, slot?: number, name?: string}, understood: string[], notUnderstood: string[]}
+ *   | {kind: 'scene', scenes: Array<{action: 'recall'|'save', console?: 'foh'|'mon'|'both', slot?: number, name?: string}>, understood: string[], notUnderstood: string[]}
  *   | {kind: 'troubleshoot', query: object, understood: string[], notUnderstood: string[]}
  *   | {kind: 'unknown', understood: string[], notUnderstood: string[]}}
  */

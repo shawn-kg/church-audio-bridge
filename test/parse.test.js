@@ -221,13 +221,27 @@ test('names, colours and scenes', () => {
   assert.equal(one('colour channel 3 off')[0].color, 'off');
   // "off" without the word colour is still a mute.
   assert.equal(one('turn channel 5 off')[0].setting, 'mute');
-  assert.deepEqual(parse('recall scene 3 on the foh').scene, { action: 'recall', console: 'foh', slot: 3, name: undefined });
-  assert.equal(parse('load the Sunday scene').scene.name, 'sunday');
-  assert.deepEqual(parse("recall 'Youth' on the monitor x32").scene, { action: 'recall', console: 'mon', slot: undefined, name: 'Youth' });
-  assert.deepEqual(parse('save the FOH scene as Sunday AM into slot 12').scene, { action: 'save', console: 'foh', slot: 12, name: 'Sunday AM' });
+  assert.deepEqual(parse('recall scene 3 on the foh').scenes, [{ action: 'recall', console: 'foh', slot: 3, name: undefined }]);
+  assert.equal(parse('load the Sunday scene').scenes[0].name, 'sunday');
+  assert.deepEqual(parse("recall 'Youth' on the monitor x32").scenes, [{ action: 'recall', console: 'mon', slot: undefined, name: 'youth' }]);
+  assert.deepEqual(parse('save the FOH scene as Sunday AM into slot 12').scenes, [{ action: 'save', console: 'foh', slot: 12, name: 'Sunday AM' }]);
   // Both consoles in one request.
   assert.deepEqual(one('name channel 12 Choir on both consoles').map(c => [c.console, c.target, c.name]), [['foh', 'ch/12', 'Choir'], ['mon', 'ch/12', 'Choir']]);
   assert.deepEqual(one('make the keys blue on both desks').map(c => c.console), ['foh', 'foh', 'mon', 'mon']);
-  assert.deepEqual(parse('recall the sunday scenes on both desks').scene, { action: 'recall', console: 'both', slot: undefined, name: 'sunday' });
-  assert.equal(parse('save both consoles as Youth night').scene.console, 'both');
+  assert.deepEqual(parse('recall the sunday scenes on both desks').scenes, [{ action: 'recall', console: 'both', slot: undefined, name: 'sunday' }]);
+  assert.equal(parse('save both consoles as Youth night').scenes[0].console, 'both');
+  // Plain language, one request across both desks.
+  const sc = t => parse(t).scenes.map(x => [x.console, x.slot ?? x.name]);
+  assert.deepEqual(sc('load the Sunday scene on FOH and English Ears on the monitor console'), [['foh', 'sunday'], ['mon', 'english ears']]);
+  assert.deepEqual(sc('put on the Malayalam scene on FOH, then Malayalam Ears on the monitors'), [['foh', 'malayalam'], ['mon', 'malayalam ears']]);
+  assert.deepEqual(sc('load sunday on foh and on the monitor console'), [['foh', 'sunday'], ['mon', 'sunday']]);
+  assert.deepEqual(sc('load Praise and Worship on foh'), [['foh', 'praise and worship']]);
+  assert.deepEqual(sc('recall scene 1 on both desks'), [['both', 1]]);
+  const nm = t => parse(t).input.changes.map(c => [c.console, c.target, c.name ?? c.color]);
+  assert.deepEqual(nm('change channel 13s name on both to Choir'), [['foh', 'ch/13', 'Choir'], ['mon', 'ch/13', 'Choir']]);
+  assert.deepEqual(nm("change channel 13's name to Choir on both"), [['foh', 'ch/13', 'Choir'], ['mon', 'ch/13', 'Choir']]);
+  assert.deepEqual(nm('change the name of channel 13 to Choir'), [['foh', 'ch/13', 'Choir']]);
+  assert.deepEqual(nm('rename ch 5 to Stage Left'), [['foh', 'ch/5', 'Stage Left']]);
+  assert.deepEqual(nm('set dca 2s name to Band on the foh'), [['foh', 'dca/2', 'Band']]);
+  assert.deepEqual(nm('change the colour of ch 4 to green on both'), [['foh', 'ch/4', 'green'], ['mon', 'ch/4', 'green']]);
 });

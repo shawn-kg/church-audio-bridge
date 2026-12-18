@@ -40,8 +40,19 @@ export function firstFreeSlot(c, taken = new Set()) {
   return null;
 }
 
-/** Find scenes by slot number or by (part of) their name, on one console or both. */
+/**
+ * Find scenes by slot number or by (part of) their name, on one console or both.
+ * An exact name wins over names that only contain the words ("Sunday" over "Sunday Malayalam").
+ */
 export function findScenes(consoles, { console: only, slot, name } = {}) {
+  const all = findAll(consoles, { console: only, slot, name });
+  if (!name) return all;
+  const q = String(name).toLowerCase().replace(/\bscenes?\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const exact = all.filter(s => s.name.toLowerCase().trim() === q);
+  return exact.length ? exact : all;
+}
+
+function findAll(consoles, { console: only, slot, name } = {}) {
   const out = [];
   for (const cid of only ? [only] : ['foh', 'mon']) {
     const { scenes } = sceneList(consoles[cid]);

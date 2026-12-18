@@ -116,7 +116,7 @@ test('over HTTP: names, colours, saving over a scene with a backup, recalling, a
     // Recall "Sunday" by name from the Ask box: the fader and the name go back to the scene's.
     a = (await post('/api/ask', { pin: '1234', text: 'recall the sunday scene' })).body;
     assert.equal(a.kind, 'unknown', 'two scenes match');
-    assert.match(a.notUnderstood[0], /Which one\?/);
+    assert.match(a.notUnderstood[0], /^Which "sunday"\? FOH X32 scene 1 "Sunday"; FOH X32 scene 99 "Sunday"/);
     a = (await post('/api/ask', { pin: '1234', text: 'recall scene 1 on the foh' })).body;
     assert.equal(a.plan.changes[0].action, 'sceneLoad');
     assert.equal(a.plan.confirmLive, true);
@@ -143,6 +143,16 @@ test('over HTTP: names, colours, saving over a scene with a backup, recalling, a
     assert.equal(both.landed, true, JSON.stringify(both.results));
     assert.equal(foh.values.get('/-show/prepos/current'), 1);
     assert.equal(mon.values.get('/-show/prepos/current'), 1);
+    // Different scenes by name on each desk; an exact name wins over "Morning Malayalam".
+    foh.saveScene(5, 'Morning');
+    foh.saveScene(6, 'Morning Malayalam');
+    mon.saveScene(2, 'English Ears');
+    await until(() => clients.get('foh').get('/-show/showfile/scene/006/hasdata') === 1 && clients.get('mon').get('/-show/showfile/scene/002/hasdata') === 1);
+    a = (await post('/api/ask', { pin: '1234', text: 'load the Morning scene on FOH and English Ears on the monitor console' })).body;
+    assert.deepEqual(a.understood, ['Recall FOH X32 scene 5 "Morning"', 'Recall monitor X32 scene 2 "English Ears"']);
+    assert.deepEqual(a.plan.changes.map(c => [c.console, c.slot]), [['foh', 5], ['mon', 2]]);
+    a = (await post('/api/ask', { pin: '1234', text: 'change channel 13s name on both to Choir' })).body;
+    assert.deepEqual(a.plan.changes.map(c => [c.console, c.path, c.value]), [['foh', '/ch/13/config/name', 'Choir'], ['mon', '/ch/13/config/name', 'Choir']]);
     a = (await post('/api/ask', { pin: '1234', text: 'name channel 12 Choir on both consoles' })).body;
     assert.deepEqual(a.plan.changes.map(c => c.console), ['foh', 'mon']);
   } finally {
