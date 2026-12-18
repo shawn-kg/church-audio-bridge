@@ -502,7 +502,7 @@ function resolveLabel(rq, c, kind, n, no) {
 function formatOn(path, v) {
   if (path.startsWith('/config/mute/')) return v ? 'on (muting)' : 'off';
   if (/\/mix\/\d\d\/on$/.test(path)) return v ? 'send on' : 'send off';
-  return v ? 'on' : 'muted';
+  return v ? 'unmuted' : 'muted';
 }
 
 /** Scene steps → plan items, in order, with slots used earlier in the same plan kept free. */

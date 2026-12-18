@@ -134,7 +134,7 @@ test('propose_changes builds a plan through the rules and never writes', () => {
   assert.deepEqual(plan.changes.map(c => c.path), ['/ch/17/mix/05/level', '/ch/18/mix/05/level', '/ch/13/mix/11/level']);
   assert.ok(Math.abs(faderToDb(plan.changes[0].value) + 9) < 0.2, '-12 dB + 3 dB');
   assert.match(r.changes[2], /stereo pair/);
-  assert.deepEqual(r.already_so.map(x => x.reason), ['already on']);
+  assert.deepEqual(r.already_so.map(x => x.reason), ['already unmuted']);
   assert.equal(r.refused.length, 3);
   assert.ok(r.refused.some(x => /booth talkback/.test(x.reason)));
   assert.ok(r.refused.some(x => /limit/.test(x.reason)));

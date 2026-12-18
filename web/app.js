@@ -139,7 +139,7 @@
         // Where the channel comes from, read from the console's patch.
         if (ch.source) nameTd.append(el('div', 'src', ch.source));
         tr.append(el('td', 'num', ch.n), nameTd);
-        const on = el('td', ch.on === 0 ? 'muted-tag' : 'on-tag', ch.on == null ? '—' : ch.on ? 'on' : 'muted');
+        const on = el('td', ch.on === 0 ? 'muted-tag' : 'on-tag', ch.on == null ? '—' : ch.on ? 'unmuted' : 'muted');
         tr.append(on, el('td', 'db', db(ch.faderDb)));
         if (consoleId === 'foh') {
           tr.append(el('td', 'db foh-only', db(ch.gainDb)), el('td', 'foh-only', ch.phantom == null ? '—' : ch.phantom ? 'on' : 'off'));
@@ -1010,7 +1010,7 @@
     updateBar();
   }
 
-  const onLabel = (kind, v) => (kind === 'send' ? (v ? 'Send on' : 'Send off') : v ? 'On' : 'Muted');
+  const onLabel = (kind, v) => (kind === 'send' ? (v ? 'Send on' : 'Send off') : v ? 'Unmuted' : 'Muted');
 
   function stripEl(row) {
     const d = el('div', 'strip' + (row.master ? ' master' : ''));

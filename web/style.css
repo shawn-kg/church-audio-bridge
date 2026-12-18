@@ -214,3 +214,7 @@ fieldset.safety legend { padding: 0 6px; font-weight: 600; }
   .console.online > .detail { display: none; }
   .console .row { flex-wrap: wrap; gap: 4px 8px; }
 }
+@media (max-width: 600px) {
+  th, td { padding-left: 6px; padding-right: 6px; }
+  table { font-size: 13px; }
+}

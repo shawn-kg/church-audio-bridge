@@ -60,14 +60,14 @@ export function buildSetup(input, consoles) {
   for (let ch = 1; ch <= 32; ch++) {
     const value = on.has(ch) && !NOT_OFFERED.has(ch) ? 1 : 0;
     const reason = value ? `Starting up: ${nameOf(ch)}` : 'Not in use';
-    want('foh', `/ch/${two(ch)}/mix/on`, value, `FOH channel ${ch} (${nameOf(ch)}) ${value ? 'on' : 'muted'}`, reason);
+    want('foh', `/ch/${two(ch)}/mix/on`, value, `FOH channel ${ch} (${nameOf(ch)}) ${value ? 'unmuted' : 'muted'}`, reason);
     if (!MONITOR_SKIP.has(ch)) {
-      want('mon', `/ch/${two(ch)}/mix/on`, value, `Monitor channel ${ch} (${nameOf(ch)}) ${value ? 'on' : 'muted'}`, reason);
+      want('mon', `/ch/${two(ch)}/mix/on`, value, `Monitor channel ${ch} (${nameOf(ch)}) ${value ? 'unmuted' : 'muted'}`, reason);
     }
   }
   for (const a of [5, 6]) {
     const value = auxOn.has(a) ? 1 : 0;
-    want('foh', `/auxin/${two(a)}/mix/on`, value, `Aux In ${a} (Spotify) ${value ? 'on' : 'muted'}`, value ? 'Starting up: Spotify' : 'Not in use');
+    want('foh', `/auxin/${two(a)}/mix/on`, value, `Aux In ${a} (Spotify) ${value ? 'unmuted' : 'muted'}`, value ? 'Starting up: Spotify' : 'Not in use');
   }
 
   // What happens before the plan: the starting point, then Waves if asked for.

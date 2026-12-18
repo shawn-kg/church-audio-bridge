@@ -90,7 +90,7 @@ export function strips(mix, client) {
   return rows;
 }
 
-const onWord = (kind, v) => (kind === 'send' ? (v ? 'send on' : 'send off') : v ? 'on' : 'muted');
+const onWord = (kind, v) => (kind === 'send' ? (v ? 'send on' : 'send off') : v ? 'unmuted' : 'muted');
 
 /**
  * Turn requested moves into plan changes. Only levels and on/off buttons shown on the Levels page are accepted.

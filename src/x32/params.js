@@ -222,7 +222,7 @@ export function formatValue(kind, value) {
   if (value === undefined || value === null) return '—';
   switch (kind) {
     case 'on':
-      return value ? 'on' : 'muted';
+      return value ? 'unmuted' : 'muted';
     case 'link':
       return value ? 'linked' : 'not linked';
     case 'sendOn':
