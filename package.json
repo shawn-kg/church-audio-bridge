@@ -11,6 +11,6 @@
     "start": "node src/main.js",
     "sim": "node sim/x32-sim.js --wiggle",
     "dev": "node scripts/dev.js",
-    "test": "node --test \"test/**/*.test.js\""
+    "test": "node --test test/*.test.js"
   }
 }

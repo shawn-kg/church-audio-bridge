@@ -1,13 +1,86 @@
-name: Test
+name: CI
+# Runs on every pull request, and on main after a merge.
+# The four job names below are the checks to mark "required" in the main branch rule.
 on:
   push:
+    branches: [main]
   pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+
 jobs:
   test:
+    # Unit and end-to-end tests against the simulated X32s. macOS too, because the bridge runs on the church Mac mini.
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, node: 20 }
+          - { os: ubuntu-latest, node: 22 }
+          - { os: macos-latest, node: 22 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+
+  checks:
+    # House rules that a test can't see: no npm dependencies, no keys or PINs committed, a sound install script.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: No npm dependencies
+        run: |
+          node -e '
+            const p = require("./package.json");
+            const deps = { ...p.dependencies, ...p.devDependencies, ...p.optionalDependencies, ...p.peerDependencies };
+            if (Object.keys(deps).length) { console.error("The bridge has no npm dependencies; found:", Object.keys(deps).join(", ")); process.exit(1); }
+          '
+      - name: No real keys or config committed
+        run: |
+          if git ls-files | grep -E '^(data|data-dev)/|config\.json$'; then
+            echo "Config or data files are committed; they hold PINs and keys and stay on the Mac."; exit 1
+          fi
+          # Real-looking provider keys outside the tests (the tests use fakes).
+          if git grep -nE 'AIza[0-9A-Za-z_-]{35}|gsk_[0-9A-Za-z]{40,}' -- ':!test/'; then
+            echo "Something that looks like a real AI key is in the repo. Revoke it and remove it."; exit 1
+          fi
+      - name: Install script
+        run: |
+          bash -n scripts/install-macos.sh
+          shellcheck scripts/install-macos.sh
+
+  ui:
+    # The taste check: every tab at phone, iPad and laptop widths. Screenshots are kept with the run.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm test
+      - name: Install Playwright (for this check only; the bridge itself has no dependencies)
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Start the bridge with simulated consoles
+        run: |
+          node scripts/dev.js > dev.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8787/api/status > /dev/null && break; sleep 1; done
+          curl -sf http://localhost:8787/api/status > /dev/null || { cat dev.log; exit 1; }
+      - name: Taste check
+        run: node .claude/skills/taste/check.cjs http://localhost:8787 taste-out 1234
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: taste-screenshots
+          path: taste-out/
+          retention-days: 14

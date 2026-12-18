@@ -68,6 +68,28 @@ npm test
 
 The tests run the bridge's console connection against the simulator. They check that it mirrors every setting, reads meters, reports changes, notices a console going away and catching up, never sends a value unless asked, that each troubleshooting flow finds the planted fault and offers the right console fix, that the safety rules refuse what they should, that a setup mutes and unmutes the right channels, that levels are rounded to the console's steps and only Levels-page faders can be set, and that applying needs the right PINs (and the tick box for a small fix during a service), lands on the simulator and can be undone.
 
+## Making changes
+
+`main` is protected: every change goes in through a pull request, and the pull request can only merge once CI passes. CI (`.github/workflows/test.yml`) runs:
+
+| Check | What it does |
+|---|---|
+| `test (…)` | `npm test` on Node 20 and 22 on Linux, and Node 22 on macOS (the Mac mini) |
+| `checks` | no npm dependencies, no config, data or real-looking AI keys committed, `shellcheck` on the install script |
+| `ui` | the taste check (`.claude/skills/taste/`): every tab at phone, iPad and laptop widths. Screenshots are saved with the run as `taste-screenshots` |
+
+To make a change:
+
+```bash
+git switch -c my-change
+```
+
+```bash
+npm test
+```
+
+Then push the branch and open a pull request against `main`.
+
 ## How it talks to the X32s
 
 The X32 is controlled with OSC messages over UDP port 10023, the same way Companion and Mixing Station do it, so all three can be connected at once. When reading, the bridge only sends:
