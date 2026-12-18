@@ -130,7 +130,7 @@ export class X32Sim {
   }
 }
 
-function defaultValue(p) {
+export function defaultValue(p) {
   const m = p.path.match(/\/(\d+)\//);
   const n = m ? Number(m[1]) : 0;
   switch (p.kind) {
@@ -152,6 +152,13 @@ function defaultValue(p) {
     case 'trim': return 0.5;
     case 'dynThr': return 1;
     case 'outSrc': return p.path.startsWith('/outputs/main/') ? 3 + n : 0; // output N plays bus N
+    case 'outPos': return 8; // post-fader
+    case 'userIn': return n; // user in N = local input N
+    case 'userOut': return n;
+    // AES50 and card outputs send the local inputs; the XLR outputs play the console's own outputs.
+    case 'routeOut': return p.path.includes('/OUT/') ? 0 : { '1-8': 0, '9-16': 1, '17-24': 2, '25-32': 3, '33-40': 4, '41-48': 5 }[p.path.split('/').pop()] ?? 0;
+    case 'routeLocalA': return p.path.endsWith('/1-4') ? 20 : 21;
+    case 'routeLocalB': return p.path.endsWith('/5-8') ? 20 : 21;
     default: return 0;
   }
 }

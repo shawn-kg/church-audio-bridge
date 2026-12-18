@@ -65,7 +65,7 @@ th.db { text-align: right; }
 .problems { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .problems .btn.on { border-color: var(--accent); background: #0f3550; }
 .ask { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
-.ask select { background: var(--bg); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 10px; font-size: 16px; color: var(--ink); min-height: 40px; }
+.ask select { background: var(--bg); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 10px; font-size: 16px; color: var(--ink); min-height: 40px; max-width: 100%; min-width: 0; }
 .verdict { margin: 6px 0 10px; font-weight: 600; }
 .verdict.problem { color: var(--bad); }
 .verdict.fine { color: var(--good); }

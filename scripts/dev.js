@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { X32Sim } from '../sim/x32-sim.js';
+import { CHURCH_PATCH } from '../sim/church.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const foh = await new X32Sim({ port: 10023, name: 'FOH-X32 (simulated)' }).start();
@@ -17,8 +18,9 @@ mon.set('/ch/15/mix/07/level', 0); // Blue's own mic pulled out of their in-ear:
 for (const ch of [17, 18]) foh.set(`/ch/${ch}/grp/dca`, 0b100); // keys on DCA 3, left muted: the hidden-mutes scan finds it
 foh.set('/dca/3/config/name', 'Keys');
 foh.set('/dca/3/on', 0);
-// The in-ear transmitters: monitor X32 outputs 1–5 play each singer's mix.
-for (const [out, bus] of [[1, 5], [2, 6], [3, 7], [4, 8], [5, 2]]) mon.set(`/outputs/main/0${out}/src`, 3 + bus);
+// The church's real patch: FOH's inputs reach the monitor X32 over AES50 A, the wedge mixes come back.
+for (const [p, v] of Object.entries(CHURCH_PATCH.foh)) foh.set(p, v);
+for (const [p, v] of Object.entries(CHURCH_PATCH.mon)) mon.set(p, v);
 foh.startWiggle(5000);
 mon.startWiggle(7000);
 console.log(`Simulated consoles on 127.0.0.1:${foh.port} (FOH) and 127.0.0.1:${mon.port} (monitor)`);

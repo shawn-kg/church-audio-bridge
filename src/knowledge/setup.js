@@ -55,3 +55,23 @@ export const WEDGES = { left: { label: 'Wedge L', bus: 11 }, right: { label: 'We
 
 /** FOH X32 matrices. */
 export const MATRICES = { pa: [1, 2], stream: [3, 4], subs: [6] };
+
+/**
+ * The AES50 port each console uses for the cable between them (from the church scenes:
+ * FOH sends its inputs on AES50 A; the monitor X32 takes them as user ins 1–32 from AES50 A
+ * and sends its outputs back on AES50 A).
+ */
+export const AES50_LINK = { foh: 'A', mon: 'A' };
+
+/** The P16 system: the monitor X32's P16 (Ultranet) port feeds the P16-D next to it. */
+export const P16_CONSOLE = 'mon';
+
+/** Each P16 personal mixer on stage. `chainedFrom`: it gets its signal through another P16. */
+export const P16S = {
+  keys: { label: 'Keys' },
+  auxKeys: { label: 'Aux keys', chainedFrom: 'keys' },
+  electric: { label: 'Electric guitar' },
+  bass: { label: 'Bass' },
+  malayalam: { label: 'Malayalam keys' },
+  drums: { label: 'Drums' }
+};

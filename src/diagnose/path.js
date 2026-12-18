@@ -14,8 +14,8 @@
 import { faderToDb, dbToFader, gainToDb, formatDb } from '../x32/law.js';
 import { dcaList, muteGroupList } from '../x32/params.js';
 import { SIGNAL_THRESHOLD_DB } from '../x32/meters.js';
-import { channelInput, TAPS, POST_FADER_TAPS, insertName, gateThrDb, outSrcName } from '../x32/patch.js';
-import { CHANNELS } from '../knowledge/setup.js';
+import { channelInput, channelsOnHeadamp, aes50Slot, physicalOut, TAPS, POST_FADER_TAPS, OUT_POS, posFollowsMute, posFollowsFader, insertName, gateThrDb, outSrcName } from '../x32/patch.js';
+import { CHANNELS, AES50_LINK } from '../knowledge/setup.js';
 
 export const two = n => String(n).padStart(2, '0');
 const three = n => String(n).padStart(3, '0');
@@ -132,15 +132,45 @@ export function handChecks(ch) {
 }
 
 /** Where the channel's signal comes from, as a step; null when the patch isn't known. */
-function patchStep(c, ch, label) {
+function patchStep(c, ch, label, cid) {
   const inp = channelInput(c, ch);
   if (!inp.known) return { inp, step: null };
   if (inp.source === 'off') {
     return { inp, step: step('patch', 'Input patch', 'problem', `Channel ${ch}'s source is set to off on the ${label}, so nothing reaches it.`, `Set channel ${ch}'s source at the desk (Routing, or the channel's Config page). The bridge leaves routing to the desk.`) };
   }
-  const where = inp.place ? ` from ${inp.place}` : '';
-  const pre = inp.headamp !== null && inp.headamp !== undefined ? `, preamp ${three(inp.headamp)}` : '';
+  const where = inp.place ? ` from ${inp.place}${inp.via && !/^local input/.test(inp.via.label) && inp.block?.startsWith('UIN') ? ` (${inp.via.label})` : ''}` : '';
+  // A signal over the link between the consoles has its preamp on the other console.
+  const overLink = inp.via && inp.via.kind === AES50_LINK[cid];
+  const pre = !overLink && inp.headamp !== null && inp.headamp !== undefined ? `, preamp ${three(inp.headamp)}` : '';
   return { inp, step: step('patch', 'Input patch', 'ok', `Channel ${ch} takes ${inp.source}${where}${pre}.`) };
+}
+
+/**
+ * A channel that comes over the AES50 cable from the other console: what that console sends on
+ * the slot. `upstream` is the channel on the other console carrying the same input, so its meter
+ * can be compared, or the card when it comes back from SuperRack.
+ */
+function linkStep(consoles, cid, slot) {
+  const other = cid === 'mon' ? 'foh' : 'mon';
+  const oc = consoles[other];
+  const OL = CONSOLE_LABEL[other];
+  const Ol = OL[0].toUpperCase() + OL.slice(1);
+  const port = AES50_LINK[other];
+  const title = `Over AES50 from the ${OL}`;
+  if (!isOnline(oc)) return { step: step('link', title, 'unknown', `The ${OL} isn't answering, so what it sends on AES50 ${port} ${slot} can't be checked.`) };
+  const sl = aes50Slot(oc, port, slot);
+  if (!sl) return { step: step('link', title, 'unknown', `The ${OL}'s AES50 routing hasn't been read yet.`) };
+  if (sl.kind === 'AN') {
+    const chans = channelsOnHeadamp(oc, sl.n - 1);
+    const at = chans.length ? ` (its channel ${chans[0]}${CHANNELS[chans[0]] ? `, ${CHANNELS[chans[0]].name}` : ''})` : '';
+    return { step: step('link', title, 'ok', `${Ol} sends its local input ${sl.n}${at} on AES50 ${port} ${slot}.`), upstream: { console: other, input: sl.n, channel: chans[0] } };
+  }
+  if (sl.kind === 'CARD') {
+    return { step: step('link', title, 'ok', `${Ol} sends card ${sl.n} on AES50 ${port} ${slot}: the signal back from SuperRack. If SuperRack stops, the ${CONSOLE_LABEL[cid]} loses this channel too.`), upstream: { console: other, card: sl.n } };
+  }
+  if (['A', 'B', 'UIN'].includes(sl.kind)) return { step: step('link', title, 'ok', `${Ol} sends ${sl.label} on AES50 ${port} ${slot}.`), upstream: null };
+  return { step: step('link', title, 'problem', `${Ol} sends ${sl.label} on AES50 ${port} ${slot} (block ${sl.block}), not an input.`,
+    `At the ${OL}, check Routing → AES50 ${port}: slots ${Math.floor((slot - 1) / 8) * 8 + 1}-${Math.floor((slot - 1) / 8) * 8 + 8} should carry the inputs. The bridge leaves routing to the desk.`) };
 }
 
 /**
@@ -208,6 +238,11 @@ function outputStep(c, bus, expect) {
   const { read, out } = outputsOf(c, bus);
   if (!read) return null;
   if (expect) {
+    // The XLR output may be patched to something other than the console's own output (Routing → Out 1-16).
+    const po = physicalOut(c, expect);
+    if (po && po.kind !== 'OUT') {
+      return step('output', `Output ${expect} patch`, 'problem', `The XLR output ${expect} plays ${po.label} (block ${po.block}), not the console's output ${expect}.`, `At the desk, set Routing → Out 1-16 so output ${expect} plays OUT ${expect}. The bridge leaves routing to the desk.`);
+    }
     const v = c.get(`/outputs/main/${two(expect)}/src`);
     if (v !== undefined && v !== 3 + bus) {
       return step('output', `Output ${expect} patch`, 'problem', `Output ${expect} carries ${outSrcName(v)}, not mix ${bus}.`, `Patch output ${expect} back to mix ${bus} at the desk (Routing, Out 1-16). The bridge leaves routing to the desk.`);
@@ -253,14 +288,22 @@ export function walk(consoles, q) {
     return done(true);
   }
   const name = CHANNELS[ch]?.name || `Channel ${ch}`;
-  const toWhat = dest === 'main' ? 'the main mix' : dest.bus ? `mix ${dest.bus}` : `matrix ${dest.mtx}`;
+  const toWhat = dest === 'main' ? 'the main mix' : dest.bus ? `mix ${dest.bus}` : dest.p16 ? `P16 channel ${dest.p16}` : `matrix ${dest.mtx}`;
   steps.push(step('console', `${Label} connected`, 'ok', q.person ? `Checking ${q.person}'s ${dest.bus ? 'in-ear' : 'mic'}: their mic (channel ${ch}) in ${toWhat}.` : `Checking channel ${ch}: ${name}, to ${toWhat}.`));
 
   // 1. Input patch.
-  const { inp, step: ps } = patchStep(c, ch, label);
+  const { inp, step: ps } = patchStep(c, ch, label, cid);
   if (ps) {
     steps.push(ps);
     if (ps.status === 'problem') return done(true);
+  }
+  // Over the AES50 cable from the other console.
+  let upstream;
+  if (inp.via && inp.via.kind === AES50_LINK[cid] && consoles[cid === 'mon' ? 'foh' : 'mon']) {
+    const l = linkStep(consoles, cid, inp.via.n);
+    steps.push(l.step);
+    if (l.step.status === 'problem') return done(true);
+    upstream = l.upstream;
   }
 
   // 2. Signal at the console.
@@ -271,15 +314,21 @@ export function walk(consoles, q) {
   else {
     // The monitor X32 takes FOH's inputs over AES50: if FOH hears it, the link or patch is the problem.
     const foh = consoles.foh;
-    const atFoh = cid === 'mon' && isOnline(foh) ? foh.channelLevelDb(ch) : null;
+    // Which FOH channel carries the same input: from the AES50 routing, or the same number when it isn't read.
+    const fohCh = upstream?.channel ?? (upstream === undefined ? ch : null);
+    if (cid === 'mon' && upstream?.card) {
+      steps.push(step('signal', arriving, 'problem', `Channel ${ch} shows no signal, and it comes back from SuperRack (card ${upstream.card}).`, 'Check SuperRack is open and passing audio, and the Mac mini sees the X32 as its sound card.'));
+      return done(true);
+    }
+    const atFoh = cid === 'mon' && fohCh && isOnline(foh) ? foh.channelLevelDb(fohCh) : null;
     if (cid === 'mon' && typeof atFoh === 'number' && atFoh > SIGNAL_THRESHOLD_DB) {
-      steps.push(step('signal', arriving, 'problem', 'The FOH X32 hears the mic but the monitor X32 does not.', "Check the AES50 cable between the consoles and the monitor X32's input patch for this channel."));
+      steps.push(step('signal', arriving, 'problem', `The FOH X32 hears it on its channel ${fohCh} but the monitor X32 does not.`, "Check the AES50 cable between the consoles (both ends, and the link lights on the back of each X32), and the monitor X32's input patch for this channel."));
       return done(true);
     }
     if (cid === 'mon') {
-      steps.push(step('signal', arriving, 'problem', 'Neither console hears the mic.', 'The problem is the mic itself: work through the checks below.'));
-      const fohIn = isOnline(foh) ? channelInput(foh, ch) : null;
-      steps.push(...(fohIn ? silentInputSteps(checker('foh', foh, q.lastLevel), ch, fohIn) : handChecks(ch)));
+      steps.push(step('signal', arriving, 'problem', 'Neither console hears it.', 'The problem is before the consoles: work through the checks below.'));
+      const fohIn = fohCh && isOnline(foh) ? channelInput(foh, fohCh) : null;
+      steps.push(...(fohIn ? silentInputSteps(checker('foh', foh, q.lastLevel), fohCh, fohIn) : handChecks(fohCh || ch)));
     } else {
       steps.push(step('signal', arriving, 'problem', `Channel ${ch} shows no signal (below ${SIGNAL_THRESHOLD_DB} dBFS).`, 'The problem is before the console: work through the checks by hand below.'));
       steps.push(...silentInputSteps(k, ch, inp));
@@ -334,6 +383,18 @@ export function walk(consoles, q) {
     steps.push(k.meter('bus', c.busLevelDb(b), `Sound leaving mix ${b}`, `Mix ${b}`));
     const out = outputStep(c, b, q.output);
     if (out) steps.push(out);
+  } else if (dest.p16) {
+    // A P16 channel taken straight from this channel (a direct out).
+    const n = dest.p16;
+    const pos = c.get(`/outputs/p16/${two(n)}/pos`);
+    const known = pos !== undefined;
+    const tap = known ? `It is taken ${OUT_POS[pos] || `at tap ${pos}`}` : 'Its tap point isn\'t read yet';
+    if (!known || posFollowsMute(pos)) {
+      steps.push(k.on('channel', `${p}/mix/on`, `Channel ${ch} on the ${label}`, `Channel ${ch}`));
+      steps.push(...k.groups(p, { dcaFaders: known && posFollowsFader(pos) }));
+    }
+    if (known && posFollowsFader(pos)) steps.push(k.fader('channel', `${p}/mix/fader`, `Channel ${ch}'s fader (P16 ${n} is after it)`, `Channel ${ch}'s fader`));
+    steps.push(step('output', `P16 channel ${n}`, 'ok', `P16 channel ${n} carries channel ${ch}. ${tap}${known && !posFollowsMute(pos) ? ", so the channel's mute and fader don't affect it" : ''}.`));
   } else if (dest.mtx) {
     const m = dest.mtx;
     steps.push(k.on('channel', `${p}/mix/on`, 'Channel mute', `Channel ${ch}`));
@@ -355,4 +416,47 @@ export function findingsOf(steps) {
     suggestedFix: s.fix || null,
     ...(s.change ? { change: s.change } : {})
   }));
+}
+
+/** What a P16 channel (1–16) carries: a channel's direct out, a bus, or nothing. */
+export function p16Source(c, n) {
+  const v = c.get(`/outputs/p16/${two(n)}/src`);
+  if (v === undefined) return null;
+  if (v === 0) return { kind: 'off', label: 'nothing (off)' };
+  if (v >= 26 && v <= 57) {
+    const ch = v - 25;
+    // The console's own name, unless it is just the default "Ch 13".
+    const own = c.get(`/ch/${two(ch)}/config/name`);
+    const name = own && !/^ch\s*\d+$/i.test(own.trim()) ? own : CHANNELS[ch]?.name;
+    return { kind: 'ch', ch, label: `channel ${ch}${name ? ` (${name})` : ''}` };
+  }
+  if (v >= 4 && v <= 19) {
+    const bus = v - 3;
+    const name = c.get(`/bus/${two(bus)}/config/name`);
+    return { kind: 'bus', bus, label: `mix ${bus}${name ? ` (${name})` : ''}` };
+  }
+  return { kind: 'other', label: outSrcName(v) };
+}
+
+/**
+ * Where a monitor X32 mix comes out at FOH: the FOH XLR outputs that play an AES50 slot carrying
+ * one of the monitor X32's outputs, which in turn plays the bus.
+ * @returns {{read: boolean, outs: Array<{fohOut: number, slot: number, monOut: number}>}}
+ */
+export function busAtOtherConsole(consoles, cid, bus) {
+  const other = cid === 'mon' ? 'foh' : 'mon';
+  const c = consoles[cid];
+  const oc = consoles[other];
+  const outs = [];
+  let read = false;
+  if (!isOnline(oc) || !isOnline(c)) return { read, outs };
+  for (let n = 1; n <= 16; n++) {
+    const po = physicalOut(oc, n);
+    if (!po) continue;
+    read = true;
+    if (po.kind !== AES50_LINK[other]) continue;
+    const sl = aes50Slot(c, AES50_LINK[cid], po.n);
+    if (sl && sl.kind === 'OUT' && c.get(`/outputs/main/${two(sl.n)}/src`) === 3 + bus) outs.push({ fohOut: n, slot: po.n, monOut: sl.n });
+  }
+  return { read, outs };
 }

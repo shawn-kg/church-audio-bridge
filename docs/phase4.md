@@ -50,12 +50,14 @@ Phase 4 lets someone type what they want or what's wrong ("Blue can't hear herse
 7. The bus or main master.
 8. The output patch.
 
-On the monitor X32 it compares with FOH: if FOH hears a mic and the monitor X32 doesn't, the AES50 link or patch is to blame. Each step is OK, Problem, By hand or Unknown. A step that a console setting can fix carries the change. `findings` returns the same steps in the shape the AI tools will use: `{stage, issue, severity, suggestedFix, change?}`.
+On the monitor X32 it follows the channel back to FOH: the user in, the AES50 A slot, and what FOH sends on that slot (its local input and the FOH channel that takes it, or the card when Waves is on). It compares the meter with that FOH channel: if FOH hears it and the monitor X32 doesn't, the AES50 link or patch is to blame. A destination can also be a P16 channel (a direct out), where the output's tap point decides whether the channel's mute, fader and DCAs matter. `busAtOtherConsole` follows a monitor mix back over AES50 to the FOH output that plays it (the wedges). The church's patch, taken from the Sunday scenes, is in `sim/church.js`: the dev simulator and the tests use it. Each step is OK, Problem, By hand or Unknown. A step that a console setting can fix carries the change. `findings` returns the same steps in the shape the AI tools will use: `{stage, issue, severity, suggestedFix, change?}`.
 
 Still to check at church:
 - the `/-ha` preamp index;
 - the gate threshold scale;
 - the send-tap values;
-- the output source numbers.
+- the output source numbers;
+- the user in/out and output tap-point values, and the P16 tap point actually set at church (the simulator assumes pre-fader, after the mute);
+- which AES50 port each console uses for the link (A on both, from the scenes).
 
-All four come from the unofficial OSC protocol document.
+These come from the unofficial OSC protocol document and the scene files.

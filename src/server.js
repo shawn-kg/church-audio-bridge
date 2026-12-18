@@ -10,7 +10,7 @@ import { hashPin, checkPin, saveConfig, needsSetup } from './config.js';
 import { discover } from './x32/discover.js';
 import { parseHost } from './x32/client.js';
 import { channelInput, channelsOnHeadamp } from './x32/patch.js';
-import { diagnose, PROBLEMS } from './troubleshoot.js';
+import { diagnose, PROBLEMS, p16Choices } from './troubleshoot.js';
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { GROUPS, buildSetup } from './setups.js';
 import { listMixes, strips, buildLevels } from './levels.js';
@@ -203,7 +203,8 @@ export function createServer(ctx) {
           problems: PROBLEMS,
           channels: Object.entries(CHANNELS).map(([n, c]) => ({ n: Number(n), name: c.name })),
           people: Object.entries(IN_EARS).map(([id, p]) => ({ id, label: p.label })),
-          wedges: Object.entries(WEDGES).map(([id, w]) => ({ id, label: w.label }))
+          wedges: Object.entries(WEDGES).map(([id, w]) => ({ id, label: w.label })),
+          p16: p16Choices({ foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') })
         });
       }
 

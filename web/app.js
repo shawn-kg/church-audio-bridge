@@ -350,11 +350,20 @@
     if (p.asks) {
       const options = p.asks === 'channel' ? ts.channels.map(c => [c.n, `${c.n} · ${c.name}`])
         : p.asks === 'person' ? ts.people.map(x => [x.id, x.label])
+        : p.asks === 'p16' ? ts.p16.map(x => [x.id, x.label, x.group])
         : ts.wedges.map(x => [x.id, x.label]);
       const sel = el('select');
-      sel.setAttribute('aria-label', p.asks === 'channel' ? 'Channel' : p.asks === 'person' ? 'Person' : 'Wedge');
-      for (const [v, t] of options) { const o = el('option', null, t); o.value = v; sel.append(o); }
-      ask.append(el('span', 'note', p.asks === 'channel' ? 'Which channel?' : p.asks === 'person' ? 'Whose in-ear?' : 'Which wedge?'), sel);
+      const words = { channel: ['Channel', 'Which channel?'], person: ['Person', 'Whose in-ear?'], wedge: ['Wedge', 'Which wedge?'], p16: ['P16', 'Which P16, or what is missing?'] }[p.asks];
+      sel.setAttribute('aria-label', words[0]);
+      const groups = new Map();
+      for (const [v, t, g] of options) {
+        const o = el('option', null, t);
+        o.value = v;
+        if (!g) { sel.append(o); continue; }
+        if (!groups.has(g)) { const og = document.createElement('optgroup'); og.label = g; groups.set(g, og); sel.append(og); }
+        groups.get(g).append(o);
+      }
+      ask.append(el('span', 'note', words[1]), sel);
       const run = () => { dropTsPlan(); query = { problem: p.id, [p.asks]: sel.value }; runCheck(); };
       sel.addEventListener('change', run);
       run();
