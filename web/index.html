@@ -260,6 +260,17 @@
         <label>Waves button <input name="b_waves" placeholder="page/row/column" autocomplete="off"></label>
         <h3>AI for the Ask tab</h3>
         <p class="note">A free hosted AI reads questions on the Ask tab and looks at the consoles through the bridge's tools. The backup is tried when the main one is down or over its free limit; when neither answers, the simple reader does. Only the question and console facts (names, levels, mutes, routing) are sent, never PINs. It can only propose plans: a person still applies every change.</p>
+        <details class="howto">
+          <summary>How to set this up (about 10 minutes, no card needed)</summary>
+          <ol>
+            <li>Use the church's shared Google account, so the keys don't belong to one volunteer.</li>
+            <li>Get a <b>Google Gemini</b> key and a <b>Groq</b> key: the steps are under each one below.</li>
+            <li>Unlock this page with the team PIN, paste each key in its box, set <b>Main</b> to Google Gemini and <b>Backup</b> to Groq, and press <b>Save</b>.</li>
+            <li>Press <b>Test</b> on each. Both should say they answered. Then try the Ask tab: "What's in Red's mix?"</li>
+            <li>Write down where the keys came from (which account) in the church's notes, but not the keys themselves. If a key is ever shared or lost, delete it on the provider's site and paste a new one here.</li>
+          </ol>
+          <p class="note">Both are free with daily limits far above a Sunday's use. Don't turn on billing on either site: then nothing can ever be charged, and a request over the limit is simply refused (the backup or the simple reader answers instead).</p>
+        </details>
         <label>Main <select name="aiProvider" id="ai-provider"></select></label>
         <label>Backup <select name="aiBackup" id="ai-backup"></select></label>
         <div id="ai-keys"></div>

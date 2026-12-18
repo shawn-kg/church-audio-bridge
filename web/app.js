@@ -786,6 +786,31 @@
   }
   // The safety settings from the form; an empty box means "use the built-in limit".
   let aiSettings = null;
+  // Step-by-step account setup for each provider, shown under its key box.
+  const AI_HOWTO = {
+    gemini: {
+      url: 'https://aistudio.google.com/apikey',
+      steps: [
+        'Open aistudio.google.com/apikey and sign in with the church\'s Google account.',
+        'The first time, accept the Google AI Studio terms (you may be asked for your country and age).',
+        'Press "Create API key". If it asks for a Google Cloud project, pick the one it suggests or let it make one ("Gemini API" is fine).',
+        'Copy the key. It starts with AIza. Paste it in the box above.',
+        'Leave "Set up billing" alone: without billing the key stays on the free tier and can never be charged.',
+        'On the free tier Google may use what is sent to improve its products. The bridge only sends the question and console facts, never PINs.'
+      ]
+    },
+    groq: {
+      url: 'https://console.groq.com/keys',
+      steps: [
+        'Open console.groq.com and sign up (Google sign-in with the church account is easiest; an email link also works).',
+        'Go to "API Keys" in the menu and press "Create API Key". Name it "church bridge".',
+        'Copy the key straight away: Groq shows it only once. It starts with gsk_. Paste it in the box above.',
+        'Don\'t add a payment method: the free plan has per-minute and per-day limits, and over them requests are just refused.',
+        'If the key is lost, delete it on the same page and create a new one.'
+      ]
+    }
+  };
+
   function renderAi() {
     const a = aiSettings;
     const opts = none => [new Option(none, 'none'), ...a.providers.map(p => new Option(p.label, p.id))];
@@ -818,7 +843,17 @@
         try { await act('/api/setup', { ai: { clearKeys: [p.id] } }); loadSetup(); } catch (e) { aiMsg(e.message, true); }
       });
       row.append(test, clear);
-      fs.append(key, model, note, row);
+      const how = AI_HOWTO[p.id];
+      if (how) {
+        const d = el('details', 'howto');
+        d.append(el('summary', null, `How to get a free ${p.label} key`));
+        const ol = el('ol');
+        for (const st of how.steps) ol.append(el('li', null, st));
+        const link = el('a', null, `Open ${how.url.replace('https://', '')}`);
+        Object.assign(link, { href: how.url, target: '_blank', rel: 'noopener noreferrer' });
+        d.append(ol, link);
+        fs.append(key, model, note, d, row);
+      } else fs.append(key, model, note, row);
       return fs;
     }));
   }

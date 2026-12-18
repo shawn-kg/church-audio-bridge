@@ -120,7 +120,7 @@ Both are free and need no card. Leave billing off: then nothing can be charged, 
 2. **Groq:** at console.groq.com, sign up (the same email, or Google sign-in), then **API Keys → Create API Key**, named e.g. "church bridge". It is shown only once; it starts with `gsk_`.
 3. On the bridge: **Settings → AI for the Ask tab**, unlock, paste each key in its box, Main = Google Gemini, Backup = Groq, **Save**, then **Test** on each.
 
-If a key is ever shared or lost, delete it on the provider's site and paste a new one. On Gemini's free tier Google may use what is sent to improve its products; the bridge only sends the question and console facts, never PINs.
+The same steps are on the bridge's own Settings page, under **How to set this up** and **How to get a free … key** for each provider. If a key is ever shared or lost, delete it on the provider's site and paste a new one. On Gemini's free tier Google may use what is sent to improve its products; the bridge only sends the question and console facts, never PINs.
 
 ## Names, colours and scenes (4.6)
 
