@@ -487,19 +487,22 @@
   const pending = new Map(); // path -> { mix, path, value }
 
   async function loadLevels() {
-    if (!mixes) {
-      try { ({ mixes } = await api('/api/levels')); } catch (e) { $('#levels-msg').textContent = e.message; return; }
-      const sel = $('#mix');
-      for (const m of mixes) {
-        const o = el('option', null, m.label);
-        o.value = m.id;
-        sel.append(o);
-      }
-      mixId = mixes[0].id;
-      sel.addEventListener('change', () => { mixId = sel.value; loadStrips(); });
+    try { ({ mixes } = await api('/api/levels')); } catch (e) { $('#levels-msg').textContent = e.message; return; }
+    const sel = $('#mix');
+    sel.replaceChildren();
+    const groups = new Map();
+    for (const m of mixes) {
+      if (!groups.has(m.group)) { const g = el('optgroup'); g.label = m.group; groups.set(m.group, g); sel.append(g); }
+      const o = el('option', null, m.label);
+      o.value = m.id;
+      groups.get(m.group).append(o);
     }
+    if (!mixes.length) { $('#levels-msg').textContent = 'Neither console is connected and read yet.'; $('#strips').replaceChildren(); return; }
+    if (!mixes.some(m => m.id === mixId)) mixId = mixes[0].id;
+    sel.value = mixId;
     loadStrips();
   }
+  $('#mix').addEventListener('change', e => { mixId = e.target.value; loadStrips(); });
 
   async function loadStrips() {
     const msg = $('#levels-msg');
@@ -514,80 +517,106 @@
       return;
     }
     $('#levels-lock').textContent = r.lock.on
-      ? `Live-service lock is on (${r.lock.why}). Up to 3 level changes need the team PIN and a confirmation; more need the override PIN too.`
+      ? `Live-service lock is on (${r.lock.why}). Up to 3 changes need the team PIN and a confirmation; more need the override PIN too.`
       : `Live-service lock is off (${r.lock.why}).`;
     levelRows = r.strips;
     renderStrips();
   }
 
   function renderStrips() {
-    $('#strips').replaceChildren(...levelRows.map(stripEl));
+    const box = $('#strips');
+    box.replaceChildren();
+    for (const row of levelRows) {
+      if (row.section) box.append(el('h3', 'strip-section', row.section));
+      box.append(stripEl(row));
+    }
     updateBar();
   }
+
+  const onLabel = (kind, v) => (kind === 'send' ? (v ? 'Send on' : 'Send off') : v ? 'On' : 'Muted');
 
   function stripEl(row) {
     const d = el('div', 'strip' + (row.master ? ' master' : ''));
     const name = el('span', 'strip-name', row.label);
-    const notes = [row.muted && 'muted', row.sendOff && 'send off'].filter(Boolean);
+    const notes = [row.channelMuted && 'channel muted', row.override && 'needs the override PIN'].filter(Boolean);
     if (notes.length) name.append(el('small', null, notes.join(' · ')));
     const n = stepsOf(row.path);
+    const maxF = dbToFader(row.maxDb);
     const range = el('input');
     range.type = 'range';
     range.min = '0';
-    range.max = String(dbToFader(MAX_DB));
+    range.max = String(maxF);
     range.step = String(1 / n);
     range.setAttribute('aria-label', `${row.label} level`);
     const box = el('input', 'db');
     box.inputMode = 'decimal';
     box.setAttribute('aria-label', `${row.label} in dB`);
+    const toggle = el('button', 'btn toggle');
+    toggle.type = 'button';
     const reset = el('button', 'btn reset', '↺');
     reset.type = 'button';
-    reset.title = 'Back to the console value';
+    reset.title = 'Back to the console';
     reset.setAttribute('aria-label', `Reset ${row.label}`);
     const hint = el('p', 'hint');
     hint.hidden = true;
-    d.append(name, range, box, reset, hint);
+    d.append(name, range, box, toggle, reset, hint);
 
     const cur = row.value ?? 0;
-    const show = v => {
+    const curOn = row.on ?? 1;
+    const level = () => (pending.has(row.path) ? pending.get(row.path).value : cur);
+    const isOn = () => (pending.has(row.onPath) ? pending.get(row.onPath).value : curOn);
+    const show = () => {
+      const v = level();
+      const on = isOn();
       range.value = String(v);
       box.value = dbText(v);
-      const changed = Math.abs(v - cur) > 1e-9;
+      toggle.textContent = onLabel(row.onKind, on);
+      toggle.classList.toggle('off', !on);
+      toggle.setAttribute('aria-pressed', String(!on));
+      toggle.setAttribute('aria-label', `${row.label}: ${onLabel(row.onKind, on)}`);
+      const changed = pending.has(row.path) || pending.has(row.onPath);
       d.classList.toggle('changed', changed);
       reset.style.visibility = changed ? 'visible' : 'hidden';
     };
-    const setTo = v => {
+    const setLevel = v => {
       let note = '';
-      let top = dbToFader(MAX_DB);
+      let top = maxF;
       if (cur > 0) top = Math.min(top, dbToFader(faderToDb(cur) + STEP_DB));
       if (v > top + 1e-9) {
         v = Math.floor(top * n) / n; // round down, so the step stays inside the limit
-        note = top < dbToFader(MAX_DB)
+        note = top < maxF
           ? `Stopped at ${dbText(v)} dB: a level can't go up more than ${STEP_DB} dB at once. Apply this, then raise it again.`
-          : `Stopped at +${MAX_DB} dB, the limit.`;
+          : `Stopped at ${dbText(maxF)} dB, the limit here.`;
       } else {
         v = Math.round(v * n) / n;
       }
       hint.textContent = note;
       hint.hidden = !note;
-      show(v);
       if (Math.abs(v - cur) > 1e-9) pending.set(row.path, { mix: mixId, path: row.path, value: v });
       else pending.delete(row.path);
+      show();
       updateBar();
     };
-    range.addEventListener('input', () => setTo(Number(range.value)));
+    range.addEventListener('input', () => setLevel(Number(range.value)));
     box.addEventListener('change', () => {
       const t = box.value.trim().replace('−', '-').replace(/\s*db$/i, '');
-      if (/^(-?inf|-?∞|off)$/i.test(t)) return setTo(0);
+      if (/^(-?inf|-?∞|off)$/i.test(t)) return setLevel(0);
       const num = Number(t);
-      if (t === '' || !Number.isFinite(num)) { box.value = dbText(Number(range.value)); return; }
-      setTo(dbToFader(num));
+      if (t === '' || !Number.isFinite(num)) { show(); return; }
+      setLevel(dbToFader(num));
     });
     box.addEventListener('keydown', e => { if (e.key === 'Enter') box.blur(); });
-    reset.addEventListener('click', () => setTo(cur));
+    toggle.addEventListener('click', () => {
+      const next = isOn() ? 0 : 1;
+      if (next === curOn) pending.delete(row.onPath);
+      else pending.set(row.onPath, { mix: mixId, path: row.onPath, value: next });
+      show();
+      updateBar();
+    });
+    reset.addEventListener('click', () => { pending.delete(row.path); pending.delete(row.onPath); hint.hidden = true; show(); updateBar(); });
     if (row.value === undefined) range.disabled = box.disabled = true;
-    const p = pending.get(row.path);
-    show(p ? p.value : cur);
+    if (row.on === undefined) toggle.disabled = true;
+    show();
     return d;
   }
 

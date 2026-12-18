@@ -1,47 +1,94 @@
-// The Levels page: faders for the FOH channels and for each in-ear and wedge mix on the monitor X32.
-// Moves are proposed as a plan and go through the same rules, PIN and undo as Start up.
+// The Levels page: every channel and every mix on both X32s, with a fader and a mute (or send on/off)
+// for each. Moves are proposed as a plan and go through the same rules, PIN and undo as Start up.
+// Gain, 48V, routing and EQ are not offered: they stay on the desk and the iPad.
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { faderToDb, formatDb, quantize } from './x32/law.js';
 
 const two = n => String(n).padStart(2, '0');
-/** The monitor X32's channel 7 is the booth talkback: never offered here either. */
-const BOOTH_TALKBACK_MON = 7;
+const CONSOLE_LABEL = { foh: 'FOH X32', mon: 'Monitor X32' };
+/** The monitor X32's channel 7 is the booth talkback: never offered here. */
+const untouchable = (consoleId, ch) => consoleId === 'mon' && ch === 7;
 
-export const MIXES = [
-  { id: 'foh', label: 'FOH channel faders', console: 'foh' },
-  ...Object.entries(IN_EARS).map(([id, e]) => ({ id, label: `${e.label} in-ear`, console: 'mon', bus: e.bus })),
-  ...Object.entries(WEDGES).map(([id, w]) => ({ id: `wedge-${id}`, label: w.label, console: 'mon', bus: w.bus }))
-];
+/** Mixes we know by name, from the church's setup (monitor X32 buses). */
+const KNOWN = { mon: {} };
+for (const e of Object.values(IN_EARS)) KNOWN.mon[e.bus] = `${e.label} in-ear`;
+for (const w of Object.values(WEDGES)) KNOWN.mon[w.bus] = w.label;
 
-export const mixOf = id => MIXES.find(m => m.id === id);
+/** Odd bus numbers whose pair is stereo-linked on this console. */
+export function busLinks(client) {
+  const out = new Set();
+  for (let b = 1; b <= 15; b += 2) if (client.get(`/config/buslink/${b}-${b + 1}`) === 1) out.add(b);
+  return out;
+}
+
+/** A bus and its partner if linked: [odd] or [odd, even]. */
+const pairOf = (b, links) => (links.has(b) ? [b, b + 1] : b % 2 === 0 && links.has(b - 1) ? [b - 1, b] : [b]);
+
+/**
+ * Every mix on the connected consoles: each board's channel faders, then its buses
+ * (a linked pair shows once, as the odd bus).
+ * @param {{foh?: object, mon?: object}} consoles  only synced consoles are listed
+ */
+export function listMixes(consoles) {
+  const out = [];
+  for (const id of ['foh', 'mon']) {
+    const c = consoles[id];
+    if (!c?.synced) continue;
+    out.push({ id: `${id}-ch`, console: id, group: CONSOLE_LABEL[id], label: `${id === 'foh' ? 'FOH' : 'Monitor'} channel faders` });
+    const links = busLinks(c);
+    for (let b = 1; b <= 16; b++) {
+      const pair = pairOf(b, links);
+      if (pair[0] !== b) continue; // the even half of a linked pair
+      const known = pair.map(n => KNOWN[id]?.[n]).filter(Boolean);
+      const name = pair.map(n => c.get(`/bus/${two(n)}/config/name`)).find(Boolean);
+      const busWord = pair.length === 2 ? `Bus ${pair[0]}–${pair[1]} (stereo)` : `Bus ${b}`;
+      const label = known.length ? `${known.join(' / ')} · ${busWord}` : `${busWord}${name ? ` · ${name}` : ''}`;
+      out.push({ id: `${id}-bus-${b}`, console: id, group: CONSOLE_LABEL[id], label, bus: b, pair });
+    }
+  }
+  return out;
+}
+
+export const mixOf = (id, consoles) => listMixes(consoles).find(m => m.id === id);
 
 const channelName = (client, ch) => CHANNELS[ch]?.name || client.get(`/ch/${two(ch)}/config/name`) || `Channel ${ch}`;
+const auxName = (client, a) => (a === 5 || a === 6 ? `Spotify ${a === 5 ? 'L' : 'R'}` : client.get(`/auxin/${two(a)}/config/name`) || '');
 
-/** The faders for one mix, with their current values on the console. */
+/**
+ * The rows for one mix. Each row has a level (`path`) and an on/off (`onPath`):
+ * on a channel-fader mix that's the channel mute; on a bus mix it's that channel's send to the bus.
+ */
 export function strips(mix, client) {
   const rows = [];
+  const row = r => rows.push({ ...r, value: client.get(r.path), on: client.get(r.onPath) });
+  if (!mix.bus) {
+    for (let ch = 1; ch <= 32; ch++) {
+      if (untouchable(mix.console, ch)) continue;
+      const p = `/ch/${two(ch)}/mix`;
+      row({ ch, label: `${ch} · ${channelName(client, ch)}`, path: `${p}/fader`, onPath: `${p}/on`, onKind: 'mute', maxDb: 5 });
+    }
+    for (let a = 1; a <= 8; a++) {
+      const p = `/auxin/${two(a)}/mix`;
+      const name = auxName(client, a);
+      row({ label: `Aux In ${a}${name ? ` · ${name}` : ''}`, path: `${p}/fader`, onPath: `${p}/on`, onKind: 'mute', maxDb: 5, section: a === 1 ? 'Aux inputs' : undefined });
+    }
+    row({ label: 'Main L/R', path: '/main/st/mix/fader', onPath: '/main/st/mix/on', onKind: 'mute', maxDb: 0, master: true, override: true });
+    return rows;
+  }
+  const b = two(mix.bus);
   for (let ch = 1; ch <= 32; ch++) {
-    if (mix.console === 'mon' && ch === BOOTH_TALKBACK_MON) continue;
-    const base = `/ch/${two(ch)}/mix`;
-    const path = mix.bus ? `${base}/${two(mix.bus)}/level` : `${base}/fader`;
-    rows.push({
-      path,
-      ch,
-      label: `${ch} · ${channelName(client, ch)}`,
-      value: client.get(path),
-      muted: client.get(`${base}/on`) === 0,
-      sendOff: mix.bus ? client.get(`${base}/${two(mix.bus)}/on`) === 0 : false
-    });
+    if (untouchable(mix.console, ch)) continue;
+    const p = `/ch/${two(ch)}/mix`;
+    row({ ch, label: `${ch} · ${channelName(client, ch)}`, path: `${p}/${b}/level`, onPath: `${p}/${b}/on`, onKind: 'send', maxDb: 5, channelMuted: client.get(`${p}/on`) === 0 });
   }
-  if (mix.bus) {
-    const path = `/bus/${two(mix.bus)}/mix/fader`;
-    rows.push({ path, label: `${mix.label} master`, value: client.get(path), muted: client.get(`/bus/${two(mix.bus)}/mix/on`) === 0, master: true });
-  }
+  row({ label: `${mix.label.split(' · ')[0]} master`, path: `/bus/${b}/mix/fader`, onPath: `/bus/${b}/mix/on`, onKind: 'mute', maxDb: 5, master: true });
   return rows;
 }
 
+const onWord = (kind, v) => (kind === 'send' ? (v ? 'send on' : 'send off') : v ? 'on' : 'muted');
+
 /**
- * Turn requested fader moves into plan changes. Only faders shown on the Levels page are accepted.
+ * Turn requested moves into plan changes. Only levels and on/off buttons shown on the Levels page are accepted.
  * @param {Array<{mix: string, path: string, value: number}>} moves
  * @param {{foh: object, mon: object}} consoles
  */
@@ -49,24 +96,32 @@ export function buildLevels(moves, consoles) {
   const changes = [];
   const refused = [];
   const mixesUsed = [];
+  const mixes = listMixes(consoles);
   for (const mv of moves) {
-    const mix = mixOf(mv.mix);
+    const mix = mixes.find(m => m.id === mv.mix);
     const client = mix && consoles[mix.console];
-    const row = client && strips(mix, client).find(r => r.path === mv.path);
-    if (!row) { refused.push({ what: `${mv.path}`, reason: 'Not a fader on the Levels page.' }); continue; }
-    const value = quantize(row.path, Number(mv.value));
-    if (!Number.isFinite(value)) { refused.push({ what: row.label, reason: 'Not a number.' }); continue; }
-    if (row.value !== undefined && Math.abs(quantize(row.path, row.value) - value) < 1e-9) continue;
-    if (!mixesUsed.includes(mix.label)) mixesUsed.push(mix.label);
-    const from = row.value === undefined ? '?' : formatDb(faderToDb(row.value));
-    const name = row.master ? row.label : `${mix.label}: ${row.label}`;
-    changes.push({
-      console: mix.console,
-      path: row.path,
-      value,
-      what: `${name}, ${from} → ${formatDb(faderToDb(value))}`,
-      reason: row.muted ? 'Set on the Levels page (this channel is muted)' : row.sendOff ? 'Set on the Levels page (this send is off)' : 'Set on the Levels page'
-    });
+    const row = client && strips(mix, client).find(r => r.path === mv.path || r.onPath === mv.path);
+    if (!row) { refused.push({ what: String(mv.path), reason: 'Not a fader or button on the Levels page.' }); continue; }
+    const isOn = mv.path === row.onPath;
+    const name = row.master ? `${CONSOLE_LABEL[mix.console]}: ${row.label}` : `${mix.label.split(' · ')[0]}: ${row.label}`;
+    let value;
+    let what;
+    if (isOn) {
+      value = Number(mv.value);
+      if (value !== 0 && value !== 1) { refused.push({ what: name, reason: 'On/off must be 0 or 1.' }); continue; }
+      if (row.on === value) continue;
+      what = `${name} ${onWord(row.onKind, value)}`;
+    } else {
+      value = quantize(row.path, Number(mv.value));
+      if (!Number.isFinite(value)) { refused.push({ what: name, reason: 'Not a number.' }); continue; }
+      if (row.value !== undefined && Math.abs(quantize(row.path, row.value) - value) < 1e-9) continue;
+      const from = row.value === undefined ? '?' : formatDb(faderToDb(row.value));
+      what = `${name}, ${from} → ${formatDb(faderToDb(value))}`;
+    }
+    const used = mix.label.split(' · ')[0];
+    if (!mixesUsed.includes(used)) mixesUsed.push(used);
+    const note = !isOn && row.onKind === 'send' && row.on === 0 ? ' (this send is off)' : !isOn && row.on === 0 ? ' (muted)' : '';
+    changes.push({ console: mix.console, path: mv.path, value, what, reason: `Set on the Levels page${note}` });
   }
   return { title: `Levels: ${mixesUsed.join(', ') || 'no changes'}`, changes, refused };
 }

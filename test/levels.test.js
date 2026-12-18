@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { quantize, dbToFader } from '../src/x32/law.js';
-import { buildLevels, strips, mixOf } from '../src/levels.js';
+import { buildLevels, strips, listMixes } from '../src/levels.js';
 import { serviceGate, createServer } from '../src/server.js';
 import { Applier } from '../src/safety/apply.js';
 import { X32Sim } from '../sim/x32-sim.js';
@@ -25,23 +25,48 @@ test('levels are rounded to steps the console holds', () => {
   assert.equal(quantize('/ch/17/mix/on', 1), 1);
 });
 
-test('only faders on the Levels page can be set, and unchanged ones are dropped', () => {
-  const values = new Map();
-  const fake = { get: p => values.get(p) ?? (p.endsWith('/on') ? 1 : 0.5) };
-  const consoles = { foh: fake, mon: fake };
+const fakeConsole = (over = {}) => {
+  const values = new Map(Object.entries(over));
+  return { synced: true, get: p => (values.has(p) ? values.get(p) : p.startsWith('/config/buslink') ? 0 : p.endsWith('/on') ? 1 : 0.5) };
+};
+
+test('only faders and buttons on the Levels page can be set, and unchanged ones are dropped', () => {
+  const consoles = { foh: fakeConsole(), mon: fakeConsole() };
   const r = buildLevels([
-    { mix: 'red', path: '/ch/17/mix/05/level', value: dbToFader(-5) },
-    { mix: 'red', path: '/ch/07/mix/05/level', value: 0.6 }, // booth talkback on the monitor X32
-    { mix: 'foh', path: '/headamp/000/gain', value: 0.6 },
-    { mix: 'foh', path: '/ch/08/mix/fader', value: 0.5 }, // already there
-    { mix: 'red', path: '/bus/05/mix/fader', value: dbToFader(-3) }
+    { mix: 'mon-bus-5', path: '/ch/17/mix/05/level', value: dbToFader(-5) },
+    { mix: 'mon-bus-5', path: '/ch/07/mix/05/level', value: 0.6 }, // booth talkback on the monitor X32
+    { mix: 'foh-ch', path: '/headamp/000/gain', value: 0.6 },
+    { mix: 'foh-ch', path: '/ch/08/mix/fader', value: 0.5 }, // already there
+    { mix: 'mon-bus-5', path: '/bus/05/mix/fader', value: dbToFader(-3) },
+    { mix: 'foh-ch', path: '/ch/17/mix/on', value: 0 },
+    { mix: 'mon-bus-5', path: '/ch/18/mix/05/on', value: 0 },
+    { mix: 'foh-ch', path: '/ch/18/mix/on', value: 1 } // already on
   ], consoles);
-  assert.deepEqual(r.changes.map(c => c.path), ['/ch/17/mix/05/level', '/bus/05/mix/fader']);
+  assert.deepEqual(r.changes.map(c => c.path), ['/ch/17/mix/05/level', '/bus/05/mix/fader', '/ch/17/mix/on', '/ch/18/mix/05/on']);
   assert.equal(r.refused.length, 2);
-  assert.match(r.changes[0].what, /^Red in-ear: 17 · Keys L, -10 dB → -5 dB$/);
-  assert.equal(r.title, 'Levels: Red in-ear');
-  assert.ok(!strips(mixOf('red'), fake).some(s => s.ch === 7));
-  assert.ok(strips(mixOf('foh'), fake).some(s => s.ch === 7), 'FOH channel 7 (SPD) is offered');
+  assert.equal(r.changes[0].what, 'Red in-ear: 17 · Keys L, -10 dB → -5 dB');
+  assert.equal(r.changes[2].what, 'FOH channel faders: 17 · Keys L muted');
+  assert.equal(r.changes[3].what, 'Red in-ear: 18 · Keys R send off');
+  assert.equal(r.title, 'Levels: Red in-ear, FOH channel faders');
+  const mixes = listMixes(consoles);
+  assert.equal(mixes.length, 34, 'channel faders plus 16 buses on each board');
+  assert.ok(!strips(mixes.find(m => m.id === 'mon-bus-5'), consoles.mon).some(s => s.ch === 7));
+  assert.ok(strips(mixes.find(m => m.id === 'foh-ch'), consoles.foh).some(s => s.ch === 7), 'FOH channel 7 (SPD) is offered');
+});
+
+test('a stereo-linked bus pair shows once, and its second bus is never written', () => {
+  const consoles = { foh: fakeConsole(), mon: fakeConsole({ '/config/buslink/5-6': 1 }) };
+  const mixes = listMixes(consoles);
+  const pair = mixes.find(m => m.id === 'mon-bus-5');
+  assert.equal(pair.label, 'Red in-ear / Green in-ear · Bus 5–6 (stereo)');
+  assert.ok(!mixes.some(m => m.id === 'mon-bus-6'));
+  assert.equal(mixes.length, 33);
+  const r = buildLevels([
+    { mix: 'mon-bus-5', path: '/ch/17/mix/06/level', value: 0.6 },
+    { mix: 'mon-bus-6', path: '/ch/17/mix/06/level', value: 0.6 }
+  ], consoles);
+  assert.equal(r.changes.length, 0);
+  assert.equal(r.refused.length, 2);
 });
 
 test('during a service, up to 3 small changes need a confirmation; more need the override PIN', () => {
@@ -78,21 +103,26 @@ test('over HTTP: an in-ear level lands on the console, and a small fix in servic
   try {
     await until(() => [...clients.values()].every(c => c.synced));
     const mixes = await fetch(base + '/api/levels').then(r => r.json());
-    assert.equal(mixes.mixes.length, 8);
-    const red = await fetch(base + '/api/levels/red').then(r => r.json());
+    assert.equal(mixes.mixes.length, 34);
+    const red = await fetch(base + '/api/levels/mon-bus-5').then(r => r.json());
     assert.equal(red.strips.length, 32, '31 channel sends (no booth talkback) plus the master');
 
     // A value between the console's steps still counts as landed: it is rounded before it is sent.
-    let plan = (await post('/api/plans', { levels: [{ mix: 'red', path: '/ch/17/mix/05/level', value: 0.6031 }] })).body;
+    let plan = (await post('/api/plans', { levels: [{ mix: 'mon-bus-5', path: '/ch/17/mix/05/level', value: 0.6031 }] })).body;
     assert.equal(plan.needsOverride, false);
     assert.equal(plan.confirmLive, false);
     const ok = await post(`/api/plans/${plan.id}/apply`, { pin: '1234' });
     assert.equal(ok.body.landed, true);
     assert.equal(mon.values.get('/ch/17/mix/05/level'), 96 / 160, '0.6031 is step 96.5 → 96');
 
+    // Main L/R always needs the override PIN.
+    plan = (await post('/api/plans', { levels: [{ mix: 'foh-ch', path: '/main/st/mix/on', value: 0 }] })).body;
+    assert.equal(plan.needsOverride, true);
+    assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234' })).status, 403);
+
     // Sunday morning: one level is a small fix, so the team PIN plus the tick box is enough.
     clock = new Date(2026, 11, 20, 10, 0);
-    plan = (await post('/api/plans', { levels: [{ mix: 'foh', path: '/ch/08/mix/fader', value: dbToFader(-3) }] })).body;
+    plan = (await post('/api/plans', { levels: [{ mix: 'foh-ch', path: '/ch/08/mix/fader', value: dbToFader(-3) }] })).body;
     assert.equal(plan.confirmLive, true);
     assert.equal(plan.needsOverride, false);
     const noTick = await post(`/api/plans/${plan.id}/apply`, { pin: '1234' });
@@ -101,7 +131,7 @@ test('over HTTP: an in-ear level lands on the console, and a small fix in servic
     assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234', confirmLive: true })).status, 200);
 
     // Four levels in service is more than a small fix.
-    plan = (await post('/api/plans', { levels: [8, 9, 10, 12].map(ch => ({ mix: 'foh', path: `/ch/${String(ch).padStart(2, '0')}/mix/fader`, value: dbToFader(-6) })) })).body;
+    plan = (await post('/api/plans', { levels: [8, 9, 10, 12].map(ch => ({ mix: 'foh-ch', path: `/ch/${String(ch).padStart(2, '0')}/mix/fader`, value: dbToFader(-6) })) })).body;
     assert.equal(plan.needsOverride, true);
     assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234', confirmLive: true })).status, 403);
   } finally {

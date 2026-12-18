@@ -45,6 +45,8 @@ export function mirroredParams({ headamps = false } = {}) {
     add(`${p}/mix/on`, 'i', 'on');
     add(`${p}/mix/fader`, 'f', 'fader');
   }
+  // Stereo-linked bus pairs: the odd bus's sends drive both sides (Maillot, /config/buslink).
+  for (let b = 1; b <= 15; b += 2) add(`/config/buslink/${b}-${b + 1}`, 'i', 'link');
   add('/main/st/mix/on', 'i', 'on');
   add('/main/st/mix/fader', 'f', 'fader');
   for (let d = 1; d <= 8; d++) {
@@ -81,6 +83,8 @@ const STRIP_WORD = { ch: 'Ch', auxin: 'Aux in', bus: 'Bus', mtx: 'Matrix', dca: 
  * @param {(path: string) => any} lookup  reads a mirrored value (for names)
  */
 export function describe(path, lookup = () => undefined) {
+  const link = path.match(/^\/config\/buslink\/(\d+)-(\d+)$/);
+  if (link) return `Buses ${link[1]}–${link[2]} stereo link`;
   const s = stripOf(path);
   if (!s) return path;
   let who;
@@ -123,6 +127,8 @@ export function formatValue(kind, value) {
   switch (kind) {
     case 'on':
       return value ? 'on' : 'muted';
+    case 'link':
+      return value ? 'linked' : 'not linked';
     case 'sendOn':
     case 'phantom':
     case 'toMain':
@@ -145,7 +151,7 @@ export function formatValue(kind, value) {
 export function categoryOf(kind) {
   if (kind === 'gain' || kind === 'phantom') return 'Preamp gain and 48V';
   if (kind === 'send' || kind === 'sendOn') return 'Sends (in-ears, wedges, P16s, effects)';
-  if (kind === 'on' || kind === 'toMain' || kind === 'dca') return 'Mutes and routing';
+  if (kind === 'on' || kind === 'toMain' || kind === 'dca' || kind === 'link') return 'Mutes and routing';
   if (kind === 'fader') return 'Faders';
   if (kind === 'name' || kind === 'color') return 'Names and colours';
   return 'Other';

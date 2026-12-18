@@ -12,7 +12,7 @@ import { parseHost } from './x32/client.js';
 import { diagnose, PROBLEMS } from './troubleshoot.js';
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { GROUPS, buildSetup } from './setups.js';
-import { MIXES, mixOf, strips, buildLevels } from './levels.js';
+import { listMixes, strips, buildLevels } from './levels.js';
 import { checkPlan } from './safety/rules.js';
 import { macChecks } from './mac.js';
 import { press } from './companion.js';
@@ -147,15 +147,16 @@ export function createServer(ctx) {
         return;
       }
 
-      if (route === 'GET /api/levels') return send(res, 200, { mixes: MIXES.map(({ id, label }) => ({ id, label })) });
+      const levelConsoles = () => ({ foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') });
+      if (route === 'GET /api/levels') {
+        return send(res, 200, { mixes: listMixes(levelConsoles()).map(({ id, label, group }) => ({ id, label, group })) });
+      }
 
       let m = url.pathname.match(/^\/api\/levels\/([\w-]+)$/);
       if (req.method === 'GET' && m) {
-        const mix = mixOf(m[1]);
-        if (!mix) return send(res, 404, { error: 'Unknown mix' });
-        const c = ctx.clients.get(mix.console);
-        if (!c?.synced) return send(res, 409, { error: `${c ? c.label : mix.console} isn't connected and read yet.` });
-        return send(res, 200, { mix: { id: mix.id, label: mix.label, console: mix.console }, strips: strips(mix, c), lock: lockState() });
+        const mix = listMixes(levelConsoles()).find(x => x.id === m[1]);
+        if (!mix) return send(res, 404, { error: "That mix isn't available: is its console connected?" });
+        return send(res, 200, { mix: { id: mix.id, label: mix.label, console: mix.console }, strips: strips(mix, ctx.clients.get(mix.console)), lock: lockState() });
       }
 
       m = url.pathname.match(/^\/api\/consoles\/(foh|mon)\/channels$/);
