@@ -27,8 +27,8 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const two = n => String(n).padStart(2, '0');
 const three = n => String(n).padStart(3, '0');
 
-function send(res, code, body, type = 'application/json; charset=utf-8') {
-  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+function send(res, code, body, type = 'application/json; charset=utf-8', headers = {}) {
+  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', ...headers });
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
@@ -110,8 +110,40 @@ function consoleStatus(c) {
  * @param {() => void} ctx.restartClients
  * @param {import('node:events').EventEmitter} ctx.events   emits 'change' and 'logged'
  */
+/** How long one entry of the team PIN keeps a browser unlocked. */
+export const SESSION_MS = 5 * 60 * 60 * 1000;
+const COOKIE = 'bridge_session';
+
 export function createServer(ctx) {
   const streams = new Set();
+  const nowMs = () => (ctx.clock ? ctx.clock() : Date.now());
+
+  // The team PIN is entered once per browser: it unlocks that browser for 5 hours (a fixed time,
+  // not extended by use). Sessions live in memory, so restarting the bridge locks everyone.
+  const sessions = new Map(); // token -> expires (ms)
+  const tokenOf = req => {
+    const m = (req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([a-f0-9]{48})`));
+    return m ? m[1] : null;
+  };
+  const sessionOf = req => {
+    const t = tokenOf(req);
+    const exp = t && sessions.get(t);
+    if (!exp) return null;
+    if (exp <= nowMs()) { sessions.delete(t); return null; }
+    return { token: t, until: exp };
+  };
+  // Wrong PINs: at most 5 a minute, so a 4-digit PIN can't be tried one by one.
+  let wrong = [];
+  const tooManyWrong = () => { const n = nowMs(); wrong = wrong.filter(t => n - t < 60000); return wrong.length >= 5; };
+  /** The team PIN in the body, or a browser unlocked with it in the last 5 hours. */
+  const authorized = (req, body, field = 'pin') => {
+    if (sessionOf(req)) return true;
+    if (tooManyWrong()) return false;
+    if (body?.[field] != null && checkPin(String(body[field]), ctx.config.pins.team)) return true;
+    if (body?.[field] != null) wrong.push(nowMs());
+    return false;
+  };
+  const denied = res => send(res, 403, { error: tooManyWrong() ? 'Too many wrong PINs; wait a minute.' : 'Enter the team PIN', needPin: true });
   const plans = new Map(); // id -> proposed plan, kept 15 minutes
   const troubleOpts = { lastLevel: (cid, p) => ctx.history?.lastLevel?.(cid, p) };
   // Each console's safety limits from the settings, and which channels a preamp feeds (for the 48V lock).
@@ -229,7 +261,7 @@ export function createServer(ctx) {
 
       if (route === 'POST /api/snapshots') {
         const body = await readJson(req);
-        if (ctx.config.pins.team && !checkPin(body.pin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong PIN' });
+        if (ctx.config.pins.team && !authorized(req, body)) return denied(res);
         const snap = ctx.takeSnapshot(body.afterService ? 'after-service' : 'manual');
         return send(res, 200, { name: snap.name });
       }
@@ -277,7 +309,7 @@ export function createServer(ctx) {
       if (route === 'POST /api/setup') {
         const body = await readJson(req);
         // Once a team PIN exists, changing settings needs it.
-        if (ctx.config.pins.team && !checkPin(body.currentPin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong PIN' });
+        if (ctx.config.pins.team && !authorized(req, body, 'currentPin')) return denied(res);
         let hostsChanged = false;
         for (const id of ['foh', 'mon']) {
           const host = body.consoles?.[id]?.host;
@@ -301,6 +333,9 @@ export function createServer(ctx) {
           if (pin) {
             if (!/^\d{4,8}$/.test(String(pin))) return send(res, 400, { error: 'PINs are 4 to 8 digits' });
             ctx.config.pins[which] = hashPin(pin);
+            // A new PIN locks every other browser; this one stays unlocked.
+            const keep = sessionOf(req)?.token;
+            for (const t of [...sessions.keys()]) if (t !== keep) sessions.delete(t);
           }
         }
         saveConfig(ctx.dataDir, ctx.config);
@@ -318,7 +353,7 @@ export function createServer(ctx) {
 
       if (route === 'POST /api/companion/press') {
         const body = await readJson(req);
-        if (!checkPin(body.pin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong PIN' });
+        if (!authorized(req, body)) return denied(res);
         const loc = ctx.config.companion.buttons[body.action];
         if (loc === undefined) return send(res, 400, { error: 'Unknown button' });
         if (body.action === 'waves') {
@@ -375,7 +410,7 @@ export function createServer(ctx) {
       m = url.pathname.match(/^\/api\/tools\/([a-z_]+)$/);
       if (req.method === 'POST' && m) {
         const body = await readJson(req);
-        if (!checkPin(body.pin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong team PIN' });
+        if (!authorized(req, body)) return denied(res);
         if (!toolLimiter()) return send(res, 429, { error: 'Too many requests; wait a minute.' });
         const r = runTool(m[1], body.input || {}, toolCtx());
         return send(res, r.ok ? 200 : 400, r.ok ? r.result : { error: r.error });
@@ -385,7 +420,7 @@ export function createServer(ctx) {
       // Whatever it understands goes through propose_changes or troubleshoot like any other caller.
       if (route === 'POST /api/ask') {
         const body = await readJson(req);
-        if (!checkPin(body.pin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong team PIN' });
+        if (!authorized(req, body)) return denied(res);
         if (!toolLimiter()) return send(res, 429, { error: 'Too many requests; wait a minute.' });
         const text = String(body.text || '').trim();
         if (!text) return send(res, 400, { error: 'Type what you want.' });
@@ -406,7 +441,7 @@ export function createServer(ctx) {
         const plan = plans.get(m[1]);
         if (!plan) return send(res, 404, { error: 'That plan has expired. Build it again.' });
         const body = await readJson(req);
-        if (!checkPin(body.pin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong team PIN' });
+        if (!authorized(req, body)) return denied(res);
         const consoles = { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') };
         // Check again against the consoles as they are now, and drop changes already made.
         const lock = lockState().on;
@@ -425,16 +460,38 @@ export function createServer(ctx) {
       m = url.pathname.match(/^\/api\/applied\/([\w-]+)\/undo$/);
       if (req.method === 'POST' && m) {
         const body = await readJson(req);
-        if (!checkPin(body.pin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong team PIN' });
+        if (!authorized(req, body)) return denied(res);
         if (lockState().on && body.confirmLive !== true) return send(res, 403, { error: 'The service is on: confirm you checked with whoever is at the desk before undoing.' });
         return send(res, 200, await ctx.applier.undo(m[1], 'team PIN'));
+      }
+
+      /* ---------- unlocking with the team PIN ---------- */
+      if (route === 'GET /api/session') {
+        const sn = sessionOf(req);
+        return send(res, 200, { unlocked: !!sn, until: sn ? sn.until : null, hasPin: !!ctx.config.pins.team, hours: SESSION_MS / 3600000 });
+      }
+      if (route === 'POST /api/unlock') {
+        const body = await readJson(req);
+        if (!ctx.config.pins.team) return send(res, 409, { error: 'Set a team PIN in Settings first.' });
+        if (tooManyWrong()) return send(res, 429, { error: 'Too many wrong PINs; wait a minute.' });
+        if (!checkPin(String(body.pin ?? ''), ctx.config.pins.team)) { wrong.push(nowMs()); return send(res, 403, { error: 'Wrong team PIN' }); }
+        const token = crypto.randomBytes(24).toString('hex');
+        const until = nowMs() + SESSION_MS;
+        sessions.set(token, until);
+        for (const [t, e] of sessions) if (e <= nowMs()) sessions.delete(t);
+        return send(res, 200, { unlocked: true, until }, undefined, { 'Set-Cookie': `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MS / 1000}` });
+      }
+      if (route === 'POST /api/signout') {
+        const t = tokenOf(req);
+        if (t) sessions.delete(t);
+        return send(res, 200, { unlocked: false }, undefined, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0` });
       }
 
       if (route === 'GET /api/lock') return send(res, 200, lockState());
       if (route === 'POST /api/lock') {
         const body = await readJson(req);
         // Turning the lock on or off for the rest of the day needs the team PIN.
-        if (!checkPin(body.pin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong team PIN' });
+        if (!authorized(req, body)) return denied(res);
         lockManual = { on: !!body.on, until: endOfToday() };
         return send(res, 200, lockState());
       }

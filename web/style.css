@@ -169,3 +169,13 @@ fieldset.safety legend { padding: 0 6px; font-weight: 600; }
 /* Seven tabs don't fit a phone: they wrap instead of pushing the page sideways. */
 .tabs { flex-wrap: wrap; max-width: 100%; box-sizing: border-box; }
 @media (max-width: 520px) { .tab { padding: 7px 10px; } }
+
+/* Unlock bar and PIN dialog */
+.unlock-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted); font-size: 14px; }
+.unlock-bar.on #unlock-text { color: var(--good); }
+.unlock-bar .btn { min-height: 34px; padding: 4px 12px; }
+.pin-dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: 12px; padding: 18px; width: min(340px, calc(100vw - 32px)); box-sizing: border-box; }
+.pin-dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+.pin-dialog h2 { margin: 0 0 4px; }
+.pin-dialog input { width: 100%; box-sizing: border-box; }
+.pin-dialog .form { display: grid; gap: 10px; }

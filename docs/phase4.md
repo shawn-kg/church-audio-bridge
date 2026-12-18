@@ -23,7 +23,7 @@ Phase 4 lets someone type what they want or what's wrong ("Blue can't hear herse
   - editing the Sunday and ears scenes: the bridge copies the scene to a backup slot first and never deletes one.
 
   Names live in the scene, so a rename only lasts once the scene is saved. All of it goes through plans, the team PIN and the lock, like every other change.
-- **One PIN.** The team PIN applies every change, including DCAs, main L/R and matrices. There is no override PIN. During the Sunday live-service lock (9 am–1 pm) every change and every undo also needs a tick confirming it was checked with whoever is at the desk.
+- **One PIN, entered once.** The team PIN applies every change, including DCAs, main L/R and matrices. There is no override PIN. Entering it unlocks that browser for 5 hours (from December 2026); the plan's Apply button still has to be pressed for each change. During the Sunday live-service lock (9 am–1 pm) every change and every undo also needs a tick confirming it was checked with whoever is at the desk.
 - **The per-console safety settings can only make it stricter.** The built-in ceilings stay in the code: faders and sends +5 dB, main and matrices 0 dB, a raise of no more than 10 dB at once. The Settings page can lower these, lock 48V on chosen channels, and ask for the tick box on chosen kinds of change.
 - **No DL16 on Sundays.** FOH channels 1–32 come from the main snake into the console's own inputs; the monitor X32 gets them from FOH over AES50. The bridge reads the patch rather than assuming it, so 48V and gain follow whichever preamp feeds a channel.
 - **Light on the Mac mini.**
@@ -82,7 +82,7 @@ For testing, the same tools are reachable at `GET /api/tools` and `POST /api/too
 
 What it understands goes to `propose_changes` like any other caller, so the rules, team PIN, lock, read-back and Undo are the same.
 
-The **Ask** tab (`POST /api/ask {pin, text}`) needs the team PIN and shares the tools' limit of 60 a minute. It shows what was understood and what wasn't, then either the plan card (Apply needs the PIN again) or opens the right check on Troubleshoot. In 4.4 the LLM takes over the reading and the parser becomes the fallback.
+The **Ask** tab (`POST /api/ask {text}`) needs the team PIN (or an unlocked browser) and shares the tools' limit of 60 a minute. It shows what was understood and what wasn't, then either the plan card  or opens the right check on Troubleshoot. In 4.4 the LLM takes over the reading and the parser becomes the fallback.
 
 **Follow one channel** on Troubleshoot runs the signal-path engine directly: pick a channel, a console and where it should be heard (main, a mix bus, a FOH matrix or a P16 channel). Its fixes go through the same Fix it card.
 

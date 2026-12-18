@@ -10,7 +10,12 @@
 <header class="top">
   <div>
     <h1>Audio bridge</h1>
-    <p class="sub">Live view of both X32s. Changes only happen from Start up, Levels, Troubleshoot fixes and Ask, after you check the plan and enter the team PIN.</p>
+    <p class="sub">Live view of both X32s. Changes only happen from Start up, Levels, Troubleshoot fixes and Ask, after you check the plan. The team PIN unlocks this browser for 5 hours.</p>
+    <div id="unlock-bar" class="unlock-bar" role="status">
+      <span id="unlock-text">Locked</span>
+      <button id="unlock-btn" class="btn" type="button">Unlock</button>
+      <button id="signout-btn" class="btn" type="button" hidden>Lock now</button>
+    </div>
   </div>
   <nav class="tabs" aria-label="Sections">
     <button data-tab="status" class="tab on" aria-pressed="true">Status</button>
@@ -81,7 +86,6 @@
       <div id="plan-list"></div>
       <div id="plan-refused"></div>
       <form id="apply-form" class="form">
-        <label>Team PIN <input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label>
         <label id="confirm-row" class="waves-pick" hidden><input type="checkbox" name="confirmLive"> <span id="confirm-text">The service is on: I've checked these changes with whoever is at the desk</span></label>
         <button class="btn primary" type="submit">Apply these changes</button>
         <p id="apply-msg" class="msg" role="status"></p>
@@ -104,7 +108,7 @@
     <p id="levels-lock" class="lock"></p>
     <div class="card">
       <h2>Levels</h2>
-      <p class="note">Set up any channel or mix on either board: levels, mutes and send on/off. For setting up and fixes between songs, not live mixing: changes wait here until you review them and enter the team PIN. Faders stop at +5 dB (Main L/R at 0 dB), and a level can't go up more than 10 dB at once. Gain, 48V, routing and EQ stay on the desk.</p>
+      <p class="note">Set up any channel or mix on either board: levels, mutes and send on/off. For setting up and fixes between songs, not live mixing: changes wait here until you review and apply them. Faders stop at +5 dB (Main L/R at 0 dB), and a level can't go up more than 10 dB at once. Gain, 48V, routing and EQ stay on the desk.</p>
       <label class="mix-pick">Mix <select id="mix"></select></label>
       <p id="levels-msg" class="msg" role="status"></p>
       <div id="strips" class="strips"></div>
@@ -120,7 +124,7 @@
   <section id="tab-troubleshoot" class="panel-tab" hidden>
     <div class="card">
       <h2>What's wrong?</h2>
-      <p class="note">Pick a problem. The bridge checks both consoles and the input meters, in signal order, and lists what you need to check by hand. When the cause is a setting on a console, it offers the fix; nothing changes until you review it and enter the team PIN.</p>
+      <p class="note">Pick a problem. The bridge checks both consoles and the input meters, in signal order, and lists what you need to check by hand. When the cause is a setting on a console, it offers the fix; nothing changes until you review and apply it.</p>
       <div id="problems" class="problems"></div>
       <div id="ask" class="ask" hidden></div>
     </div>
@@ -149,12 +153,11 @@
   <section id="tab-ask" class="panel-tab" hidden>
     <div class="card">
       <h2>Ask</h2>
-      <p class="note">Type what you want in plain words. The bridge turns it into a plan to review, or runs the right check. Nothing changes until you review the plan and press Apply with the team PIN. It understands faders, mutes and sends, and problems like "Blue can't hear herself". EQ, gain, 48V and routing stay on the desk.</p>
+      <p class="note">Type what you want in plain words. The bridge turns it into a plan to review, or runs the right check. Nothing changes until you review the plan and press Apply. It understands faders, mutes and sends, and problems like "Blue can't hear herself". EQ, gain, 48V and routing stay on the desk.</p>
       <form id="ask-form" class="form ask-form">
         <label for="ask-text" class="sr">What do you want?</label>
         <textarea id="ask-text" name="text" rows="2" maxlength="500" placeholder="In Red's ears: more keys, less bass" required></textarea>
         <div class="ask-row">
-          <label>Team PIN <input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label>
           <button class="btn primary" type="submit">Ask</button>
         </div>
       </form>
@@ -241,5 +244,17 @@
   </section>
 </main>
 <script src="app.js"></script>
+<dialog id="pin-dialog" class="pin-dialog" aria-labelledby="pin-title">
+  <form id="pin-form" class="form">
+    <h2 id="pin-title">Team PIN</h2>
+    <p id="pin-reason" class="note"></p>
+    <label>Team PIN <input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label>
+    <p id="pin-msg" class="msg err" role="alert"></p>
+    <div class="ask-row">
+      <button class="btn primary" type="submit">Unlock</button>
+      <button id="pin-cancel" class="btn" type="button">Cancel</button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>

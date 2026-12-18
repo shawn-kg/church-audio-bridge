@@ -10,9 +10,72 @@
   const api = async (url, opts = {}) => {
     const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
+    if (!res.ok) { const e = new Error(body.error || `Request failed (${res.status})`); e.needPin = !!body.needPin; throw e; }
     return body;
   };
+
+  /* ---------- unlocking: the team PIN once, for 5 hours ---------- */
+  let session = { unlocked: false, until: null, hasPin: true, hours: 5 };
+  const clock = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  function renderSession() {
+    if (session.unlocked && session.until <= Date.now()) session = { ...session, unlocked: false, until: null };
+    const bar = $('#unlock-bar');
+    bar.classList.toggle('on', session.unlocked);
+    $('#unlock-text').textContent = session.unlocked ? `Unlocked until ${clock(session.until)}` : session.hasPin ? 'Locked: changes need the team PIN' : 'No team PIN yet: set one in Settings';
+    $('#unlock-btn').hidden = session.unlocked || !session.hasPin;
+    $('#signout-btn').hidden = !session.unlocked;
+    const cur = $('#current-pin-row');
+    if (cur) cur.hidden = session.unlocked || !session.hasPin;
+  }
+  async function loadSession() {
+    try { session = await api('/api/session'); } catch { /* offline: keep what we had */ }
+    renderSession();
+  }
+  /** Ask for the team PIN in a dialog. Resolves true once this browser is unlocked. */
+  function unlock(reason) {
+    const dlg = $('#pin-dialog');
+    const f = $('#pin-form');
+    $('#pin-reason').textContent = reason || `The team PIN unlocks this browser for ${session.hours} hours.`;
+    $('#pin-msg').textContent = '';
+    f.pin.value = '';
+    dlg.showModal();
+    f.pin.focus();
+    return new Promise(resolve => {
+      const done = ok => { f.onsubmit = null; $('#pin-cancel').onclick = null; dlg.close(); resolve(ok); };
+      $('#pin-cancel').onclick = () => done(false);
+      dlg.oncancel = () => done(false);
+      f.onsubmit = async ev => {
+        ev.preventDefault();
+        try {
+          const r = await api('/api/unlock', { method: 'POST', body: JSON.stringify({ pin: f.pin.value }) });
+          session = { ...session, unlocked: true, until: r.until };
+          renderSession();
+          done(true);
+        } catch (e) { $('#pin-msg').textContent = e.message; f.pin.value = ''; f.pin.focus(); }
+      };
+    });
+  }
+  /** A change: unlock first if needed, and once more if the 5 hours ran out meanwhile. */
+  async function act(url, body = {}) {
+    if (!session.unlocked && session.hasPin && !(await unlock())) throw new Error('Not unlocked. Nothing was changed.');
+    try {
+      return await api(url, { method: 'POST', body: JSON.stringify(body) });
+    } catch (e) {
+      if (!e.needPin) throw e;
+      session = { ...session, unlocked: false };
+      renderSession();
+      if (!(await unlock('The unlock ran out. Enter the team PIN again.'))) throw new Error('Not unlocked. Nothing was changed.');
+      return api(url, { method: 'POST', body: JSON.stringify(body) });
+    }
+  }
+  $('#unlock-btn').addEventListener('click', () => unlock());
+  $('#signout-btn').addEventListener('click', async () => {
+    await api('/api/signout', { method: 'POST' }).catch(() => {});
+    session = { ...session, unlocked: false, until: null };
+    renderSession();
+  });
+  setInterval(renderSession, 30000);
+  loadSession();
   const db = v => (v == null ? '—' : v === -Infinity || v <= -90 ? '-∞' : `${v > 0 ? '+' : ''}${v.toFixed(1).replace(/\.0$/, '')} dB`);
   const ago = ms => {
     if (!ms) return 'never';
@@ -96,7 +159,7 @@
     const p = $('#lock');
     p.className = 'lock' + (lock.on ? ' on' : '');
     p.textContent = lock.on
-      ? `Live-service lock is on (${lock.why}). Every change needs the team PIN and a tick to confirm it was checked with whoever is at the desk.`
+      ? `Live-service lock is on (${lock.why}). Every change needs a tick to confirm it was checked with whoever is at the desk.`
       : `Live-service lock is off (${lock.why}).`;
   }
 
@@ -128,13 +191,11 @@
   }
 
   async function pressButton(action, label) {
-    const pin = prompt(`Team PIN to press "${label}"`);
-    if (pin == null) return;
     const msg = $('#start-msg');
     msg.className = 'msg';
     msg.textContent = `Pressing ${label}…`;
     try {
-      await api('/api/companion/press', { method: 'POST', body: JSON.stringify({ pin, action }) });
+      await act('/api/companion/press', { action });
       msg.className = 'msg ok';
       msg.textContent = `${label} pressed. Give the monitor X32 a moment if it was just turned on.`;
     } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
@@ -154,10 +215,8 @@
   }
   $('#mac-refresh').addEventListener('click', loadMac);
   $('#waves-on').addEventListener('click', async () => {
-    const pin = prompt('Team PIN to turn on Waves');
-    if (pin == null) return;
     try {
-      await api('/api/companion/press', { method: 'POST', body: JSON.stringify({ pin, action: 'waves' }) });
+      await act('/api/companion/press', { action: 'waves' });
       watchWaves();
     } catch (e) { alert(e.message); }
   });
@@ -270,8 +329,7 @@
     msg.className = 'msg';
     msg.textContent = 'Applying…';
     try {
-      const r = await api(`/api/plans/${plan.id}/apply`, { method: 'POST', body: JSON.stringify({ pin: f.pin.value, confirmLive: f.confirmLive.checked }) });
-      f.pin.value = '';
+      const r = await act(`/api/plans/${plan.id}/apply`, { confirmLive: f.confirmLive.checked });
       msg.textContent = '';
       $('#plan-card').hidden = true;
       plan = null;
@@ -313,12 +371,10 @@
   }
 
   async function undo(id) {
-    const pin = prompt('Team PIN to undo');
-    if (pin == null) return;
     const confirmLive = !!startup?.lock?.on;
     if (confirmLive && !confirm('The service is on. Have you checked this undo with whoever is at the desk?')) return;
     try {
-      const r = await api(`/api/applied/${id}/undo`, { method: 'POST', body: JSON.stringify({ pin, confirmLive }) });
+      const r = await act(`/api/applied/${id}/undo`, { confirmLive });
       const skipped = r.results.filter(x => x.status === 'skipped').length;
       const failed = r.results.filter(x => x.status === 'failed').length;
       alert(`Undone. ${r.results.length - skipped - failed} restored${skipped ? `, ${skipped} left alone because they were changed again since` : ''}${failed ? `, ${failed} didn't land` : ''}.`);
@@ -531,18 +587,16 @@
     $('#ask-reply').hidden = true;
     if ($('#plan-card').closest('#tab-ask')) { $('#plan-card').hidden = true; $('#result-card').hidden = true; }
     try {
-      const r = await api('/api/ask', { method: 'POST', body: JSON.stringify({ pin: f.pin.value, text: f.text.value }) });
+      const r = await act('/api/ask', { text: f.text.value });
       $('#ask-reply').hidden = false;
       listInto('#ask-got', '#ask-understood', r.understood);
       listInto('#ask-missed', '#ask-not', [...(r.notUnderstood || []), ...(r.refused || []).map(x => `${x.what}: ${x.reason}`)]);
       listInto('#ask-same', '#ask-already', (r.alreadySo || []).map(x => `${x.what}: ${x.reason}`));
       if (r.kind === 'troubleshoot') {
         msg.textContent = 'Opening the check on the Troubleshoot tab…';
-        f.pin.value = '';
         openCheck(r.query);
       } else if (r.kind === 'changes' && r.plan) {
         msg.textContent = 'Here is the plan. Nothing has changed yet.';
-        f.pin.value = '';
         afterApply = null;
         renderPlan(r.plan, $('#tab-ask'));
         $('#plan-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -575,10 +629,8 @@
     $('#summary').textContent = s.text;
   }
   $('#take-snapshot').addEventListener('click', async () => {
-    const pin = prompt('Team PIN');
-    if (pin == null) return;
     try {
-      await api('/api/snapshots', { method: 'POST', body: JSON.stringify({ pin, afterService: true }) });
+      await act('/api/snapshots', { afterService: true });
       loadHistory();
     } catch (e) { alert(e.message); }
   });
@@ -591,7 +643,8 @@
     f.mon.value = s.consoles.mon.host || '';
     f.companionUrl.value = s.companion?.url || '';
     for (const k of ['loadSunday', 'englishEars', 'malayalamEars', 'waves']) f[`b_${k}`].value = s.companion?.buttons?.[k] || '';
-    $('#current-pin-row').hidden = !s.hasTeamPin;
+    session.hasPin = s.hasTeamPin;
+    renderSession();
     for (const cid of ['foh', 'mon']) {
       const l = s.safety[cid];
       f[`lock_${cid}`].value = l.phantomLocked.join(', ');
@@ -662,6 +715,7 @@
         })
       });
       f.team.value = f.currentPin.value = '';
+      loadSession();
       msg.className = 'msg ok';
       msg.textContent = r.needsSetup ? 'Saved. Still needed: both addresses and a team PIN.' : 'Saved. Connecting to the consoles…';
       loadSetup();
@@ -724,7 +778,7 @@
       return;
     }
     $('#levels-lock').textContent = r.lock.on
-      ? `Live-service lock is on (${r.lock.why}). Every change needs the team PIN and a tick to confirm it was checked with whoever is at the desk.`
+      ? `Live-service lock is on (${r.lock.why}). Every change needs a tick to confirm it was checked with whoever is at the desk.`
       : `Live-service lock is off (${r.lock.why}).`;
     levelRows = r.strips;
     renderStrips();
