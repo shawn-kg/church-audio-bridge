@@ -11,7 +11,7 @@ It runs on the Mac mini (M4) next to SuperRack and Companion. It only uses the s
 Bring or have ready:
 
 - The Mac mini’s login, and admin rights on it to install Node.js.
-- Access to the GitHub repository **shawn-kg/church-audio-bridge** (private): a GitHub account that can see it, signed in on the Mac mini.
+- **Internet on the Mac mini, to download the bridge from github.com/shawn-kg/church-audio-bridge (public: no GitHub account needed)**.
 - The church’s shared Google account, for the two free AI keys.
 - A team PIN chosen in advance (4 to 8 digits) and who will be told it.
 - The X32s’ IP addresses: on each desk, **Setup → Network**. The FOH X32 is on the Mac mini’s Ethernet; the monitor X32 is on the VoxNet 2.4 GHz Wi-Fi.
@@ -24,11 +24,11 @@ Bring or have ready:
 The bridge needs Node.js 20 or newer and starts itself whenever the Mac mini user logs in. About 15 minutes.
 
 1. **Install Node.js.** Go to nodejs.org, download the **LTS** macOS installer (.pkg), and run it. Then open Terminal and type `node -v`: it should print v20 or higher.
-2. **Get the bridge.** On github.com, signed in, open shawn-kg/church-audio-bridge, then **Code → Download ZIP**. Unzip it and move the folder to your home folder, renamed `church-audio-bridge` (so it is at `~/church-audio-bridge`). Don’t leave it in Downloads.
+2. **Get the bridge.** Open github.com/shawn-kg/church-audio-bridge, then **Code → Download ZIP**. Unzip it and move the folder to your home folder, renamed `church-audio-bridge` (so it is at `~/church-audio-bridge`). Don’t leave it in Downloads.
 3. **Install it.** In Terminal:
    1. `cd ~/church-audio-bridge`
    2. `./scripts/install-macos.sh`
-   3. It should say “The audio bridge is installed and running.” If macOS asks whether node may accept incoming network connections, choose **Allow** (the iPad needs it).
+   3. It should say “The audio bridge is installed and running.” If it says “permission denied”, type `bash scripts/install-macos.sh` instead. If macOS asks whether node may accept incoming network connections, choose **Allow** (the iPad needs it).
 4. **Make it start after a power cut.** The bridge starts when the user logs in, so the Mac mini must log in by itself: **System Settings → Users & Groups → Automatically log in as** this user. (If FileVault is on, macOS won’t offer this; then someone must log in after a restart.)
 5. **Open the page.** In Safari on the Mac mini: http://localhost:8787. The Settings tab opens first; section 3 continues there.
 6. **Find the Mac mini’s address** for other devices: **System Settings → Network → Ethernet** (or the Wi-Fi the iPad uses) → IP address. The iPad then opens http://that-address:8787. Bookmark it on the iPad’s home screen.

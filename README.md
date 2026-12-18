@@ -39,7 +39,7 @@ The full first-day setup at church, with the checks against the desks, is in [`d
    ./scripts/install-macos.sh
    ```
 
-   It starts the bridge now and every time the Mac mini logs in.
+   It starts the bridge now and every time the Mac mini logs in. (If it says "permission denied", run `bash scripts/install-macos.sh`.)
 4. Open <http://localhost:8787>. The Settings tab opens first:
    - Click **Find consoles**, then pick which one is FOH and which is the monitor, or type their addresses.
    - Set a team PIN (4 to 8 digits).
