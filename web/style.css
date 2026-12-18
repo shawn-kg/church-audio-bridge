@@ -204,3 +204,5 @@ fieldset.safety legend { padding: 0 6px; font-weight: 600; }
 .howto ol { margin: 8px 0; padding-left: 1.3em; }
 .howto li { margin: 4px 0; }
 .howto a { color: #9cc3ff; }
+.lock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; }
+.lock-row .lock { flex: 1 1 16em; margin: 0; }

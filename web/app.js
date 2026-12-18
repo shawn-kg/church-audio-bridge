@@ -162,6 +162,13 @@
     p.textContent = lock.on
       ? `Live-service lock is on (${lock.why}). Every change needs a tick to confirm it was checked with whoever is at the desk.`
       : `Live-service lock is off (${lock.why}).`;
+    const b = $('#lock-toggle');
+    b.hidden = false;
+    b.textContent = lock.on ? 'Turn off for today' : 'Turn on for today';
+    b.onclick = async () => {
+      if (lock.on && !confirm('Turn the live-service lock off until midnight? Changes will then apply without the tick.')) return;
+      try { showLock(await act('/api/lock', { on: !lock.on })); } catch (e) { alert(e.message); }
+    };
   }
 
   async function loadStartup() {
