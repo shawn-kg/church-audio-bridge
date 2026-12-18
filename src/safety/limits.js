@@ -25,7 +25,10 @@ export const CONFIRM_KINDS = Object.freeze({
   on: 'Mutes',
   fader: 'Faders',
   sendOn: 'Sends on/off',
-  send: 'Send levels'
+  send: 'Send levels',
+  name: 'Names',
+  color: 'Colours',
+  sceneSave: 'Saving scenes'
 });
 
 const clampNum = (v, ceiling, floor) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(floor, Math.min(ceiling, v)) : ceiling);

@@ -30,8 +30,65 @@ const ALLOWED = [
   { re: /^\/headamp\/(0\d\d|1[01]\d|12[0-7])\/phantom$/, type: 'i', kind: 'phantom', what: '48V phantom power' },
   { re: /^\/dca\/[1-8]\/(on|fader)$/, type: null, kind: 'dca', what: 'DCA' },
   { re: /^\/main\/st\/mix\/(on|fader)$/, type: null, kind: 'main', what: 'main L/R' },
-  { re: /^\/mtx\/0[1-6]\/mix\/(on|fader)$/, type: null, kind: 'matrix', what: 'matrix' }
+  { re: /^\/mtx\/0[1-6]\/mix\/(on|fader)$/, type: null, kind: 'matrix', what: 'matrix' },
+  // Names (12 characters at most) and scribble-strip colours (0–15). A name lives in the scene:
+  // it lasts until another scene is recalled, unless the scene is saved again.
+  { re: /^\/(ch\/(0[1-9]|[12]\d|3[0-2])|auxin\/0[1-8]|bus\/(0[1-9]|1[0-6])|mtx\/0[1-6]|main\/st|dca\/[1-8])\/config\/name$/, type: 's', kind: 'name', what: 'name' },
+  { re: /^\/(ch\/(0[1-9]|[12]\d|3[0-2])|auxin\/0[1-8]|bus\/(0[1-9]|1[0-6])|mtx\/0[1-6]|main\/st|dca\/[1-8])\/config\/color$/, type: 'i', kind: 'color', what: 'colour' }
 ];
+
+/** A name the X32 can show: 12 characters at most, plain letters, digits, spaces and punctuation. */
+export const NAME_OK = /^[\x20-\x7e]{0,12}$/;
+/** Scene names and notes on the X32 (kept short so they fit the desk's scene list). */
+export const SCENE_NAME_OK = /^[\x20-\x7e]{1,24}$/;
+export const SCENE_NOTE_OK = /^[\x20-\x7e]{0,48}$/;
+
+/**
+ * Scene commands: recall (load), save the console's current state into a slot, and copy a slot
+ * to another (the backup before an overwrite). Nothing in the bridge deletes a scene.
+ *   { console, action: 'sceneLoad', slot }
+ *   { console, action: 'sceneSave', slot, name, note }
+ *   { console, action: 'sceneCopy', slot, to }
+ * `sceneHas(slot)` says whether a slot holds a scene; `backedUp` lists slots copied earlier in the plan.
+ */
+function checkScene(c, { sceneHas, backedUp = new Set(), limits }) {
+  const slotOk = n => Number.isInteger(n) && n >= 0 && n <= 99;
+  if (!slotOk(c.slot)) return { ok: false, reason: 'Scene slots are 0 to 99.' };
+  const has = sceneHas ? sceneHas(c.slot) : undefined;
+  if (has === undefined) return { ok: false, reason: "The console's scene list hasn't been read yet." };
+  if (c.action === 'sceneLoad') {
+    if (!has) return { ok: false, reason: `Scene ${c.slot} is empty.` };
+    // Recalling replaces most of the console at once, and Undo can only put back part of it:
+    // it always needs the tick box, inside or outside the service.
+    return { ok: true, kind: 'sceneLoad', needsConfirm: true, confirmText: 'recalls a whole scene' };
+  }
+  if (c.action === 'sceneCopy') {
+    if (!slotOk(c.to)) return { ok: false, reason: 'Scene slots are 0 to 99.' };
+    if (!has) return { ok: false, reason: `Scene ${c.slot} is empty, so there is nothing to back up.` };
+    if (sceneHas(c.to) !== 0 && sceneHas(c.to) !== false) return { ok: false, reason: `Scene ${c.to} isn't empty; a backup only goes into an empty slot.` };
+    return { ok: true, kind: 'sceneCopy', needsConfirm: limits.confirm.includes('sceneSave') };
+  }
+  if (c.action === 'sceneSave') {
+    if (!SCENE_NAME_OK.test(String(c.name ?? ''))) return { ok: false, reason: 'A scene needs a name of 1 to 24 plain characters.' };
+    if (!SCENE_NOTE_OK.test(String(c.note ?? ''))) return { ok: false, reason: 'Scene notes are at most 48 plain characters.' };
+    // Overwriting a scene is only allowed when the same plan copied it to a backup slot first.
+    if (has && !backedUp.has(c.slot)) return { ok: false, reason: `Scene ${c.slot} already holds a scene, and it wasn't backed up first.` };
+    return { ok: true, kind: 'sceneSave', needsConfirm: !!has || limits.confirm.includes('sceneSave'), confirmText: has ? 'overwrites a scene (a backup is made first)' : undefined };
+  }
+  return { ok: false, reason: 'Unknown scene action.' };
+}
+
+/**
+ * Settings Undo may put back after a scene recall: the same everyday settings a plan may change
+ * (mutes, faders, sends, DCAs, main, matrices, mute groups, names, colours), never 48V and
+ * never the monitor X32's channel 7. Returns the OSC type, or null.
+ */
+export function recallUndoType(cid, path) {
+  if (cid === 'mon' && /^\/ch\/07\//.test(path)) return null;
+  const rule = ALLOWED.find(r => r.re.test(path));
+  if (!rule || rule.kind === 'phantom') return null;
+  return rule.type || (/\/fader$/.test(path) ? 'f' : 'i');
+}
 
 /** Which settings are small, everyday changes (allowed during a service with a second confirmation). */
 
@@ -45,9 +102,10 @@ const ALLOWED = [
  * @param {(headamp: number) => number[]} [ctx.phantomChannels]  channels a preamp feeds, from the patch
  * @returns {{ok: boolean, type?: string, kind?: string, reason?: string, needsConfirm?: boolean}}
  */
-export function check(change, { current, serviceLock = false, limits, phantomChannels } = {}) {
+export function check(change, { current, serviceLock = false, limits, phantomChannels, sceneHas, backedUp } = {}) {
   if (change.console !== 'foh' && change.console !== 'mon') return { ok: false, reason: 'Unknown console.' };
   const lim = limits || limitsFor(undefined, change.console);
+  if (change.action) return checkScene(change, { sceneHas, backedUp, limits: lim });
   // The monitor X32's channel 7 is the booth talkback: nothing in the bridge changes it.
   if (change.console === 'mon' && /^\/ch\/07\//.test(change.path)) return { ok: false, reason: "The monitor X32's channel 7 is the booth talkback; the bridge never changes it." };
   const rule = ALLOWED.find(r => r.re.test(change.path));
@@ -55,7 +113,11 @@ export function check(change, { current, serviceLock = false, limits, phantomCha
   const type = rule.type || (change.path.endsWith('/on') ? 'i' : 'f');
   const v = change.value;
 
-  if (type === 'i') {
+  if (rule.kind === 'name') {
+    if (typeof v !== 'string' || !NAME_OK.test(v)) return { ok: false, reason: 'A name is at most 12 plain characters (letters, digits, spaces, punctuation).' };
+  } else if (rule.kind === 'color') {
+    if (!Number.isInteger(v) || v < 0 || v > 15) return { ok: false, reason: 'A colour is one of the X32\'s 16 (0 to 15).' };
+  } else if (type === 'i') {
     if (v !== 0 && v !== 1) return { ok: false, reason: 'An on/off setting must be 0 or 1.' };
   } else {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) return { ok: false, reason: 'A level must be between 0 and 1.' };
@@ -92,15 +154,24 @@ export function check(change, { current, serviceLock = false, limits, phantomCha
 export function checkPlan(changes, currentOf, { serviceLock = false, limitsOf, phantomChannelsOf } = {}) {
   const allowed = [];
   const refused = [];
+  // Scene slots as the plan goes along: a backup fills its slot, a save fills its slot.
+  const filled = new Map();
+  const backedUp = { foh: new Set(), mon: new Set() };
+  const sceneHas = cid => n => filled.has(`${cid}|${n}`) ? 1 : currentOf(cid, `/-show/showfile/scene/${String(n).padStart(3, '0')}/hasdata`);
   for (const c of changes) {
     const r = check(c, {
-      current: currentOf(c.console, c.path),
+      current: c.path ? currentOf(c.console, c.path) : undefined,
       serviceLock,
       limits: limitsOf?.(c.console),
-      phantomChannels: phantomChannelsOf ? h => phantomChannelsOf(c.console, h) : undefined
+      phantomChannels: phantomChannelsOf ? h => phantomChannelsOf(c.console, h) : undefined,
+      sceneHas: c.action ? sceneHas(c.console) : undefined,
+      backedUp: backedUp[c.console]
     });
-    if (r.ok) allowed.push({ ...c, type: r.type, kind: r.kind, needsConfirm: r.needsConfirm });
-    else refused.push({ ...c, reason: r.reason });
+    if (r.ok) {
+      allowed.push({ ...c, type: r.type, kind: r.kind, needsConfirm: r.needsConfirm, ...(r.confirmText ? { confirmText: r.confirmText } : {}) });
+      if (c.action === 'sceneCopy') { filled.set(`${c.console}|${c.to}`, true); backedUp[c.console].add(c.slot); }
+      if (c.action === 'sceneSave') filled.set(`${c.console}|${c.slot}`, true);
+    } else refused.push({ ...c, reason: r.reason });
   }
   return { allowed, refused, needsConfirm: allowed.some(c => c.needsConfirm) };
 }

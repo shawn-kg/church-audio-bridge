@@ -45,6 +45,7 @@ export function mirroredParams({ headamps = false } = {}) {
   for (let a = 1; a <= 8; a++) {
     const p = `/auxin/${two(a)}`;
     add(`${p}/config/name`, 's', 'name');
+    add(`${p}/config/color`, 'i', 'color');
     add(`${p}/mix/on`, 'i', 'on');
     add(`${p}/mix/fader`, 'f', 'fader');
     add(`${p}/grp/dca`, 'i', 'dca');
@@ -53,6 +54,7 @@ export function mirroredParams({ headamps = false } = {}) {
   for (let b = 1; b <= 16; b++) {
     const p = `/bus/${two(b)}`;
     add(`${p}/config/name`, 's', 'name');
+    add(`${p}/config/color`, 'i', 'color');
     add(`${p}/mix/on`, 'i', 'on');
     add(`${p}/mix/fader`, 'f', 'fader');
     add(`${p}/mix/st`, 'i', 'toMain');
@@ -62,15 +64,19 @@ export function mirroredParams({ headamps = false } = {}) {
   for (let m = 1; m <= 6; m++) {
     const p = `/mtx/${two(m)}`;
     add(`${p}/config/name`, 's', 'name');
+    add(`${p}/config/color`, 'i', 'color');
     add(`${p}/mix/on`, 'i', 'on');
     add(`${p}/mix/fader`, 'f', 'fader');
   }
   // Stereo-linked bus pairs: the odd bus's sends drive both sides (Maillot, /config/buslink).
   for (let b = 1; b <= 15; b += 2) add(`/config/buslink/${b}-${b + 1}`, 'i', 'link');
+  add('/main/st/config/name', 's', 'name');
+  add('/main/st/config/color', 'i', 'color');
   add('/main/st/mix/on', 'i', 'on');
   add('/main/st/mix/fader', 'f', 'fader');
   for (let d = 1; d <= 8; d++) {
     add(`/dca/${d}/config/name`, 's', 'name');
+    add(`/dca/${d}/config/color`, 'i', 'color');
     add(`/dca/${d}/on`, 'i', 'on');
     add(`/dca/${d}/fader`, 'f', 'fader');
   }
@@ -92,6 +98,13 @@ export function mirroredParams({ headamps = false } = {}) {
   for (const [kind, count] of [['main', 16], ['aux', 6], ['p16', 16]]) for (let o = 1; o <= count; o++) add(`/outputs/${kind}/${two(o)}/pos`, 'i', 'outPos');
   // The preamp actually feeding channels 1–32 (00–31) and aux ins (32–39); -1 when it isn't a preamp.
   for (let i = 0; i < 40; i++) add(`/-ha/${two(i)}/index`, 'i', 'haIndex');
+  // The scenes stored on the console (slots 000–099): name, notes, and whether the slot is used.
+  for (let n = 0; n < 100; n++) {
+    add(`/-show/showfile/scene/${three(n)}/name`, 's', 'sceneName');
+    add(`/-show/showfile/scene/${three(n)}/notes`, 's', 'sceneNotes');
+    add(`/-show/showfile/scene/${three(n)}/hasdata`, 'i', 'sceneHas');
+  }
+  add('/-show/prepos/current', 'i', 'sceneCurrent');
   // Mute groups: when one is on, every channel, aux in and bus assigned to it is muted.
   for (let g = 1; g <= 6; g++) add(`/config/mute/${g}`, 'i', 'muteGroup');
   if (headamps) {
@@ -137,6 +150,9 @@ export function describe(path, lookup = () => undefined) {
   if (out) return `${{ main: 'Output', aux: 'Aux out', p16: 'P16 out' }[out[1]]} ${Number(out[2])} ${out[3] === 'src' ? 'source' : 'tap point'}`;
   const ur = path.match(/^\/config\/userrout\/(in|out)\/(\d+)$/);
   if (ur) return `User ${ur[1]} ${Number(ur[2])}`;
+  const sc = path.match(/^\/-show\/showfile\/scene\/(\d+)\/(name|notes|hasdata)$/);
+  if (sc) return `Scene ${Number(sc[1])} ${{ name: 'name', notes: 'notes', hasdata: 'saved' }[sc[2]]}`;
+  if (path === '/-show/prepos/current') return 'Scene selected on the desk';
   const ha = path.match(/^\/-ha\/(\d+)\/index$/);
   if (ha) return `Preamp feeding ${Number(ha[1]) < 32 ? `ch ${Number(ha[1]) + 1}` : `aux in ${Number(ha[1]) - 31}`}`;
   const s = stripOf(path);
@@ -178,6 +194,14 @@ export function describe(path, lookup = () => undefined) {
   if (path.endsWith('/fader')) return `${who} fader`;
   return `${who} ${path}`;
 }
+
+/** The X32's 16 strip colours, in order (0–15). The "inverted" ones light the whole scribble strip. */
+export const COLORS = [
+  { id: 'off', label: 'off (black)' }, { id: 'red', label: 'red' }, { id: 'green', label: 'green' }, { id: 'yellow', label: 'yellow' },
+  { id: 'blue', label: 'blue' }, { id: 'magenta', label: 'magenta' }, { id: 'cyan', label: 'cyan' }, { id: 'white', label: 'white' },
+  { id: 'off_inv', label: 'off, inverted' }, { id: 'red_inv', label: 'red, inverted' }, { id: 'green_inv', label: 'green, inverted' }, { id: 'yellow_inv', label: 'yellow, inverted' },
+  { id: 'blue_inv', label: 'blue, inverted' }, { id: 'magenta_inv', label: 'magenta, inverted' }, { id: 'cyan_inv', label: 'cyan, inverted' }, { id: 'white_inv', label: 'white, inverted' }
+];
 
 /** DCA numbers (1–8) in a channel's DCA assignment bitmask. */
 export function dcaList(mask) {
@@ -250,6 +274,10 @@ export function formatValue(kind, value) {
       return formatDb(dynThrDb(value));
     case 'trim':
       return formatDb(trimDb(value));
+    case 'color':
+      return COLORS[value]?.label ?? String(value);
+    case 'sceneHas':
+      return value ? 'yes' : 'empty';
     case 'haIndex':
       return value < 0 ? 'none' : `preamp ${value}`;
     case 'fader':
@@ -271,5 +299,6 @@ export function categoryOf(kind) {
   if (['routeIn', 'routeAuxIn', 'routeOut', 'routeLocalA', 'routeLocalB', 'routeSwitch', 'userIn', 'userOut', 'source', 'outSrc', 'outPos', 'tap'].includes(kind)) return 'Patch and routing';
   if (['gateOn', 'gateThr', 'dynOn', 'dynThr', 'insertOn', 'insertSel', 'trim'].includes(kind)) return 'Gate, compressor and inserts';
   if (kind === 'name' || kind === 'color') return 'Names and colours';
+  if (kind === 'sceneName' || kind === 'sceneNotes' || kind === 'sceneHas' || kind === 'sceneCurrent') return 'Scenes';
   return 'Other';
 }

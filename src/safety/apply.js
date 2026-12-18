@@ -4,11 +4,21 @@
 // Each change is written, then read back from the console to confirm it landed.
 // Undo writes the old values back, but skips any setting someone has changed since,
 // so a fader moved on the desk afterwards is left alone.
+//
+// Scene steps (action items) are sent as /save, /load or /copy commands:
+//   - a recall records every everyday setting (mutes, faders, sends, names, colours...) before
+//     loading, re-reads the console, and records what changed, so Undo can put those back;
+//     the rest of the scene (EQ, routing, effects...) can't be undone by the bridge;
+//   - a save over an existing scene follows a copy of that scene to an empty slot, and Undo
+//     copies the backup back; a save into an empty slot is left for a person to delete.
 import { quantize } from '../x32/law.js';
+import { recallUndoType } from './rules.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
+const pad = n => String(n).padStart(3, '0');
+const sceneBase = n => `/-show/showfile/scene/${pad(n)}`;
 const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.002 : a === b);
 
 export class Applier {
@@ -41,6 +51,10 @@ export class Applier {
     const record = { id, time: new Date().toISOString(), title: meta.title, by: meta.by, undone: null, changes: [] };
     const results = [];
     for (const c0 of changes) {
+      if (c0.action) {
+        results.push(await this._scene(c0, record));
+        continue;
+      }
       // Round to a step the console holds, so the read-back compares like with like.
       const c = c0.type === 'f' ? { ...c0, value: quantize(c0.path, c0.value) } : c0;
       const client = this._client(c.console);
@@ -51,7 +65,63 @@ export class Applier {
       const got = await client.readBack(c.path);
       results.push({ ...c, from, landed: same(got, c.value), readBack: got });
     }
+    this._save(record);
     return { undoId: id, results, landed: results.every(r => r.landed) };
+  }
+
+  async _scene(c, record) {
+    const client = this._client(c.console);
+    if (c.action === 'sceneLoad') {
+      const before = new Map();
+      for (const p of client.params.keys()) if (recallUndoType(c.console, p)) before.set(p, client.get(p));
+      const entry = { console: c.console, action: 'sceneLoad', slot: c.slot, what: c.what };
+      record.changes.push(entry);
+      this._save(record);
+      const ok = await client.command('/load', [{ type: 's', value: 'scene' }, { type: 'i', value: c.slot }], { tag: `scene ${c.slot} recalled by the bridge` });
+      await client.resync(`scene ${c.slot} recalled by the bridge`);
+      let moved = 0;
+      for (const [p, from] of before) {
+        const to = client.get(p);
+        if (from === undefined || same(from, to)) continue;
+        record.changes.push({ console: c.console, path: p, type: recallUndoType(c.console, p), from, to, what: `${p} (by the scene recall)` });
+        moved++;
+      }
+      entry.moved = moved;
+      this._save(record);
+      return { ...c, landed: ok === true && client.get('/-show/prepos/current') === c.slot, moved };
+    }
+    if (c.action === 'sceneCopy') {
+      record.changes.push({ console: c.console, action: 'sceneCopy', slot: c.slot, to: c.to, what: c.what });
+      this._save(record);
+      const ok = await client.command('/copy', [{ type: 's', value: 'scene' }, { type: 'i', value: c.slot }, { type: 'i', value: c.to }]);
+      const has = await client.readBack(`${sceneBase(c.to)}/hasdata`);
+      if (ok !== true || has !== 1) throw new Error(`The backup of scene ${c.slot} to slot ${c.to} didn't land, so the scene was not overwritten and the rest of the plan was stopped.`);
+      await client.readBack(`${sceneBase(c.to)}/name`);
+      return { ...c, landed: true };
+    }
+    if (c.action === 'sceneSave') {
+      const backup = record.changes.find(x => x.action === 'sceneCopy' && x.console === c.console && x.slot === c.slot);
+      const entry = { console: c.console, action: 'sceneSave', slot: c.slot, name: c.name, backup: backup ? backup.to : null, what: c.what };
+      record.changes.push(entry);
+      this._save(record);
+      const ok = await client.command('/save', [{ type: 's', value: 'scene' }, { type: 'i', value: c.slot }, { type: 's', value: c.name }, { type: 's', value: c.note ?? '' }]);
+      const name = await client.readBack(`${sceneBase(c.slot)}/name`);
+      await client.readBack(`${sceneBase(c.slot)}/notes`);
+      const has = await client.readBack(`${sceneBase(c.slot)}/hasdata`);
+      return { ...c, landed: ok === true && has === 1 && name === c.name };
+    }
+    throw new Error('Unknown scene step.');
+  }
+
+  async _undoScene(c) {
+    if (c.action === 'sceneLoad') return { ...c, status: 'skipped', why: `The rest of scene ${c.slot} (EQ, routing, effects and so on) can't be undone by the bridge; recall another scene at the desk if needed.` };
+    if (c.action === 'sceneCopy') return { ...c, status: 'kept', why: `The backup stays in slot ${c.to}.` };
+    if (c.backup == null) return { ...c, status: 'skipped', why: `The new scene stays in slot ${c.slot}; delete it at the desk if it isn't wanted.` };
+    const client = this._client(c.console);
+    if (client.get(`${sceneBase(c.slot)}/name`) !== c.name) return { ...c, status: 'skipped', why: `Scene ${c.slot} was changed again since, so it was left alone. The old scene is still in slot ${c.backup}.` };
+    const ok = await client.command('/copy', [{ type: 's', value: 'scene' }, { type: 'i', value: c.backup }, { type: 'i', value: c.slot }]);
+    await client.readBack(`${sceneBase(c.slot)}/name`);
+    return { ...c, status: ok === true ? 'restored' : 'failed', why: ok === true ? `Scene ${c.slot} was put back from the backup in slot ${c.backup} (the backup stays too).` : undefined };
   }
 
   /** Undo an applied plan. */
@@ -60,6 +130,7 @@ export class Applier {
     if (record.undone) throw new Error('That change was already undone.');
     const results = [];
     for (const c of [...record.changes].reverse()) {
+      if (c.action) { results.push(await this._undoScene(c)); continue; }
       const client = this._client(c.console);
       const now = client.get(c.path);
       if (c.from === undefined) { results.push({ ...c, status: 'skipped', why: 'Its earlier value was never read.' }); continue; }

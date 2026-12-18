@@ -21,6 +21,7 @@ import { listMixes, strips, buildLevels } from './levels.js';
 import { checkPlan } from './safety/rules.js';
 import { limitsFor, cleanSafety, CONFIRM_KINDS } from './safety/limits.js';
 import { macChecks } from './mac.js';
+import { sceneList, sceneChanges, findScenes } from './scenes.js';
 import { press } from './companion.js';
 import crypto from 'node:crypto';
 
@@ -82,9 +83,15 @@ export function channelRows(client) {
 export function serviceGate(checked, lock) {
   const n = checked.allowed.length;
   const confirm = !!lock || !!checked.needsConfirm;
+  // Scene commands say what they do in the tick box itself.
+  const scene = [...new Set(checked.allowed.map(c => c.confirmText).filter(Boolean))];
+  const recall = checked.allowed.some(c => c.action === 'sceneLoad');
+  const sceneText = scene.length
+    ? `I know this plan ${scene.join(' and ')}${recall ? ': Undo only puts back mutes, faders, sends, names and colours' : ''}`
+    : '';
   const confirmText = lock
-    ? `The service is on: I've checked ${n === 1 ? 'this change' : `these ${n} changes`} with whoever is at the desk`
-    : "I've checked these changes (the safety settings ask for a second look at some of them)";
+    ? `The service is on: I've checked ${n === 1 ? 'this change' : `these ${n} changes`} with whoever is at the desk${sceneText ? `, and ${sceneText[0].toLowerCase()}${sceneText.slice(1)}` : ''}`
+    : sceneText || "I've checked these changes (the safety settings ask for a second look at some of them)";
   return { confirm, confirmText };
 }
 
@@ -380,6 +387,33 @@ export function createServer(ctx) {
 
       /* ---------- phase 3: setups by buttons ---------- */
 
+      /* ---------- scenes (4.6) ---------- */
+      if (route === 'GET /api/scenes') {
+        const out = {};
+        for (const id of ['foh', 'mon']) {
+          const c = ctx.clients.get(id);
+          out[id] = { label: c?.label || id, online: c?.status === 'online', ...sceneList(c) };
+        }
+        return send(res, 200, out);
+      }
+
+      if (route === 'POST /api/scenes/plan') {
+        const body = await readJson(req);
+        if (!['foh', 'mon'].includes(body.console)) return send(res, 400, { error: 'Pick a console' });
+        if (!['recall', 'save'].includes(body.action)) return send(res, 400, { error: 'Recall or save' });
+        const slot = body.slot === undefined || body.slot === null || body.slot === '' ? undefined : Number(body.slot);
+        const consoles = { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') };
+        const sc = sceneChanges(consoles[body.console], body.console, {
+          action: body.action,
+          slot,
+          name: typeof body.name === 'string' ? body.name : undefined,
+          note: typeof body.note === 'string' ? body.note : undefined,
+          reason: body.action === 'recall' ? 'Recall asked for on the Start up tab' : 'Save asked for on the Start up tab'
+        });
+        const title = body.action === 'recall' ? `Recall scene ${slot}` : 'Save a scene';
+        return send(res, 200, makePlan({ title, changes: sc.changes, refused: sc.refused }, consoles));
+      }
+
       if (route === 'GET /api/startup') {
         return send(res, 200, { groups: GROUPS.map(({ id, label }) => ({ id, label })), buttons: ctx.config.companion.buttons, lock: lockState() });
       }
@@ -489,7 +523,7 @@ export function createServer(ctx) {
                 // The page shows one plan: the last one the AI made.
                 plan: r.plans.at(-1) || null,
                 replacedPlans: Math.max(0, r.plans.length - 1),
-                looked: r.calls.filter(c => c.name !== 'propose_changes').length,
+                looked: r.calls.filter(c => !c.name.startsWith('propose_')).length,
                 stopped: r.stopped,
                 notice: failed.length ? `${failed.join(' ')} ${provider.name} answered instead.` : null,
                 conversation: convId
@@ -505,6 +539,25 @@ export function createServer(ctx) {
         const p = parse(text);
         const out = { kind: p.kind, understood: p.understood, notUnderstood: p.notUnderstood, by: 'parser', notice: failed.length ? `The AI couldn't answer (${failed.join(' ')}), so the simple reader did.` : null };
         if (p.kind === 'troubleshoot') return send(res, 200, { ...out, query: p.query });
+        if (p.kind === 'scene') {
+          const sc = p.scene;
+          const consoles = { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') };
+          const ask = why => send(res, 200, { ...out, kind: 'unknown', notUnderstood: [why] });
+          const conLabel = id => (id === 'mon' ? 'monitor X32' : 'FOH X32');
+          let input = { console: sc.console, action: sc.action, slot: sc.slot, name: sc.name, reason: text.slice(0, 160) };
+          if (sc.action === 'recall') {
+            const found = findScenes(consoles, { console: sc.console, slot: sc.slot, name: sc.name });
+            if (!found.length) return ask(`No scene ${sc.slot !== undefined ? sc.slot : `called "${sc.name}"`}${sc.console ? ` on the ${conLabel(sc.console)}` : ''}. The Start up tab lists the scenes.`);
+            if (found.length > 1) return ask(`Which one? ${found.slice(0, 6).map(f => `${conLabel(f.console)} scene ${f.slot} "${f.name}"`).join('; ')}. Say the console and the number.`);
+            input = { console: found[0].console, action: 'recall', slot: found[0].slot, reason: input.reason };
+            out.understood = [`Recall ${conLabel(found[0].console)} scene ${found[0].slot} "${found[0].name}"`];
+          }
+          let plan = null;
+          const tc = toolCtx();
+          const r = runTool('propose_scene', JSON.parse(JSON.stringify(input)), { ...tc, propose: setup => (plan = tc.propose(setup)) });
+          if (!r.ok) return ask(r.error);
+          return send(res, 200, { ...out, kind: 'changes', plan, refused: plan ? [] : r.result.refused });
+        }
         if (p.kind !== 'changes') return send(res, 200, out);
         let plan = null;
         const tc = toolCtx();
@@ -522,7 +575,7 @@ export function createServer(ctx) {
         const consoles = { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') };
         // Check again against the consoles as they are now, and drop changes already made.
         const lock = lockState().on;
-        const fresh = plan.changes.filter(c => consoles[c.console]?.get(c.path) !== c.value);
+        const fresh = plan.changes.filter(c => c.action || consoles[c.console]?.get(c.path) !== c.value);
         const checked = checkPlan(fresh, (cid, p) => consoles[cid]?.get(p), { serviceLock: lock, ...safetyOpts(consoles) });
         const gate = serviceGate(checked, lock);
         if (gate.confirm && body.confirmLive !== true) return send(res, 403, { error: lock ? 'The service is on: tick the box to confirm you checked with whoever is at the desk.' : 'Tick the box to confirm you have checked these changes.' });

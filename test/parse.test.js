@@ -88,8 +88,10 @@ test('it never guesses: a mix without a name, EQ, gain, routing and nonsense are
     ['turn off phantom on 23', /48V are never changed/],
     ['more gain on the kick', /gain/],
     ['repatch channel 4', /Routing/],
-    ['rename channel 5 to Choir', /later phase/],
-    ['recall the Sunday scene', /later phase/],
+    ['delete scene 4', /never deletes scenes/],
+    ['rename the keys to Piano', /name one at a time/],
+    ['rename channel 5 to A Very Long Name', /1 to 12 characters/],
+    ['save the scene as Sunday', /which console/],
     ['channel 40 up', /no such channel/],
     ['hello', /hello/]
   ]) {
@@ -206,4 +208,21 @@ test('over HTTP: Ask needs the team PIN, builds a plan, and only Apply changes t
     await foh.stop();
     await mon.stop();
   }
+});
+
+test('names, colours and scenes', () => {
+  const one = t => parse(t).input.changes;
+  assert.deepEqual(one('rename channel 5 to Choir'), [{ console: 'foh', target: 'ch/5', setting: 'name', name: 'Choir', reason: 'rename channel 5 to Choir' }]);
+  assert.equal(one('call DCA 3 Keys')[0].target, 'dca/3');
+  assert.deepEqual(one('rename monitor channel 9 to Wireless 2').map(c => [c.console, c.name]), [['mon', 'Wireless 2']]);
+  assert.deepEqual(one('make the keys blue').map(c => [c.target, c.color]), [['ch/17', 'blue'], ['ch/18', 'blue']]);
+  assert.equal(one('make dca 3 yellow inverted')[0].color, 'yellow_inv');
+  assert.equal(one('make the white mic purple')[0].color, 'magenta');
+  assert.equal(one('colour channel 3 off')[0].color, 'off');
+  // "off" without the word colour is still a mute.
+  assert.equal(one('turn channel 5 off')[0].setting, 'mute');
+  assert.deepEqual(parse('recall scene 3 on the foh').scene, { action: 'recall', console: 'foh', slot: 3, name: undefined });
+  assert.equal(parse('load the Sunday scene').scene.name, 'sunday');
+  assert.deepEqual(parse("recall 'Youth' on the monitor x32").scene, { action: 'recall', console: 'mon', slot: undefined, name: 'Youth' });
+  assert.deepEqual(parse('save the FOH scene as Sunday AM into slot 12').scene, { action: 'save', console: 'foh', slot: 12, name: 'Sunday AM' });
 });

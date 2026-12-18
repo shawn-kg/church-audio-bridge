@@ -21,6 +21,11 @@ foh.set('/dca/3/on', 0);
 // The church's real patch: FOH's inputs reach the monitor X32 over AES50 A, the wedge mixes come back.
 for (const [p, v] of Object.entries(CHURCH_PATCH.foh)) foh.set(p, v);
 for (const [p, v] of Object.entries(CHURCH_PATCH.mon)) mon.set(p, v);
+// Scenes, as the desks might have them (names are made up; the real list is read at church).
+foh.saveScene(0, "Sunday English", "Main service");
+foh.saveScene(1, "Sunday Malayalam");
+mon.saveScene(0, "Sunday ears", "English set");
+foh.set("/-show/prepos/current", 0);
 foh.startWiggle(5000);
 mon.startWiggle(7000);
 console.log(`Simulated consoles on 127.0.0.1:${foh.port} (FOH) and 127.0.0.1:${mon.port} (monitor)`);

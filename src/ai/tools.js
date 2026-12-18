@@ -7,10 +7,13 @@
 // One tool proposes: propose_changes turns the assistant's request into a plan through the same
 // rules, limits and lock as the rest of the bridge. It never writes: a person reviews the plan and
 // presses Apply with the team PIN. The assistant can only ask for mutes, faders, sends, DCAs,
-// main L/R, matrices and mute groups. EQ, preamp gain, 48V, routing, gates, compressors,
-// inserts, names and scenes can't even be expressed here.
+// main L/R, matrices, mute groups, names and colours (propose_changes), and scene recalls and
+// saves (propose_scene). EQ, preamp gain, 48V, routing, gates, compressors and inserts can't
+// even be expressed here.
 import { faderToDb, dbToFader, gainToDb, formatDb, quantize } from '../x32/law.js';
-import { describe, dcaList, muteGroupList, formatValue } from '../x32/params.js';
+import { describe, dcaList, muteGroupList, formatValue, COLORS } from '../x32/params.js';
+import { sceneList, sceneChanges } from '../scenes.js';
+import { NAME_OK } from '../safety/rules.js';
 import { channelInput, aes50Slot, physicalOut, IN_BLOCKS, OUT_BLOCKS, OUT_POS, TAPS, insertName, gateThrDb, dynThrDb, blockPlace, outSrcName } from '../x32/patch.js';
 import { walk, p16Source, isOnline, CONSOLE_LABEL } from '../diagnose/path.js';
 import { diagnose, PROBLEMS } from '../troubleshoot.js';
@@ -108,9 +111,15 @@ export const TOOLS = [
     }, ['problem'])
   },
   {
+    name: 'get_scenes',
+    kind: 'read',
+    description: "The scenes saved on one console: slot (0-99), name and notes, and which one the desk has selected. Use it before propose_scene.",
+    input_schema: obj({ console: CONSOLE }, ['console'])
+  },
+  {
     name: 'propose_changes',
     kind: 'propose',
-    description: 'Propose console changes. This changes nothing: it builds a plan that a person reviews and applies with the team PIN, after the bridge checks it against the safety rules. Only mutes, faders, sends, DCAs, main L/R, matrices and mute groups. Give value_db (absolute) or change_db (relative) for levels.',
+    description: 'Propose console changes. This changes nothing: it builds a plan that a person reviews and applies with the team PIN, after the bridge checks it against the safety rules. Mutes, faders, sends, DCAs, main L/R, matrices, mute groups, names (12 characters) and scribble-strip colours. Give value_db (absolute) or change_db (relative) for levels. To build a new scene from a description, list the changes and add save_scene: the plan makes the changes, then saves the whole console into a scene.',
     input_schema: obj({
       title: { type: 'string', maxLength: 80, description: 'Short title for the plan, e.g. "Red\'s in-ear: more keys"' },
       changes: {
@@ -120,14 +129,35 @@ export const TOOLS = [
         items: obj({
           console: CONSOLE,
           target: { type: 'string', pattern: '^(ch/([1-9]|[12]\\d|3[0-2])|auxin/[1-8]|bus/([1-9]|1[0-6])|dca/[1-8]|mtx/[1-6]|main|mute_group/[1-6])$', description: 'ch/13, auxin/5, bus/5, dca/2, mtx/3, main or mute_group/3' },
-          setting: { type: 'string', enum: ['mute', 'unmute', 'fader', 'send_on', 'send_off', 'send_level'], description: 'For a mute group, mute turns the group on and unmute turns it off. send_* need a channel target and bus.' },
+          setting: { type: 'string', enum: ['mute', 'unmute', 'fader', 'send_on', 'send_off', 'send_level', 'name', 'color'], description: 'For a mute group, mute turns the group on and unmute turns it off. send_* need a channel target and bus. name needs name; color needs color.' },
           bus: BUS,
+          name: { type: 'string', maxLength: 12, description: 'The new name, at most 12 characters' },
+          color: { type: 'string', enum: COLORS.map(c => c.id), description: 'Scribble-strip colour; *_inv lights the whole strip' },
           value_db: { type: 'number', minimum: -90, maximum: 10 },
           change_db: { type: 'number', minimum: -40, maximum: 10 },
           reason: { type: 'string', maxLength: 160 }
         }, ['console', 'target', 'setting', 'reason'])
-      }
+      },
+      save_scene: obj({
+        console: CONSOLE,
+        slot: { type: 'integer', minimum: 0, maximum: 99, description: 'Leave out for the first empty slot. An existing scene is backed up to an empty slot first.' },
+        name: { type: 'string', maxLength: 24 },
+        note: { type: 'string', maxLength: 48 }
+      }, ['console', 'name'])
     }, ['title', 'changes'])
+  },
+  {
+    name: 'propose_scene',
+    kind: 'propose',
+    description: "Propose recalling a scene, or saving one console as it is now into a scene. This changes nothing until a person applies it. A recall replaces most of the console's settings and always needs the tick box; Undo only puts back mutes, faders, sends, names and colours. Saving over an existing scene backs it up to an empty slot first; scenes are never deleted. Call get_scenes first.",
+    input_schema: obj({
+      console: CONSOLE,
+      action: { type: 'string', enum: ['recall', 'save'] },
+      slot: { type: 'integer', minimum: 0, maximum: 99, description: 'For recall: the scene. For save: leave out for the first empty slot' },
+      name: { type: 'string', maxLength: 24, description: 'For save: the scene name (kept when overwriting if left out)' },
+      note: { type: 'string', maxLength: 48 },
+      reason: { type: 'string', maxLength: 160 }
+    }, ['console', 'action', 'reason'])
   }
 ];
 
@@ -370,6 +400,7 @@ export function resolveChange(rq, consoles) {
   const label = `${CONSOLE_LABEL[rq.console]}: ${rq.target}${rq.bus ? ` → bus ${rq.bus}` : ''}`;
   const no = reason => ({ refused: { what: label, reason } });
   if (!isOnline(c)) return no(`The ${CONSOLE_LABEL[rq.console]} isn't connected.`);
+  if (rq.setting === 'name' || rq.setting === 'color') return resolveLabel(rq, c, kind, n, no);
   const sendSetting = rq.setting.startsWith('send_');
   if (sendSetting && kind !== 'ch') return no('Sends can only be set from a channel (target ch/N).');
   if (sendSetting && !rq.bus) return no('A send needs the bus it goes to.');
@@ -424,13 +455,44 @@ export function resolveChange(rq, consoles) {
   };
 }
 
+/** A name or colour change: the strip's config, within what the X32 holds. */
+function resolveLabel(rq, c, kind, n, no) {
+  if (rq.bus) return no('bus is only for send settings.');
+  if (kind === 'mute_group') return no("Mute groups don't have names or colours.");
+  if (kind === 'ch' && rq.console === 'mon' && n === 7) return no("The monitor X32's channel 7 is the booth talkback; the bridge never changes it.");
+  const strip = { ch: `/ch/${two(n)}`, auxin: `/auxin/${two(n)}`, bus: `/bus/${two(n)}`, mtx: `/mtx/${two(n)}`, dca: `/dca/${n}`, main: '/main/st' }[kind];
+  let path;
+  let value;
+  let from;
+  let to;
+  if (rq.setting === 'name') {
+    if (typeof rq.name !== 'string') return no('Give the new name.');
+    value = rq.name.trim();
+    if (!NAME_OK.test(value)) return no('A name is at most 12 plain characters (letters, digits, spaces, punctuation).');
+    path = `${strip}/config/name`;
+    from = `"${c.get(path) ?? '?'}"`;
+    to = `"${value}"`;
+  } else {
+    const i = COLORS.findIndex(x => x.id === rq.color);
+    if (i < 0) return no(`A colour is one of: ${COLORS.map(x => x.id).join(', ')}.`);
+    value = i;
+    path = `${strip}/config/color`;
+    from = formatValue('color', c.get(path));
+    to = COLORS[i].label;
+  }
+  const what = describe(path, p => c.get(p));
+  if (c.get(path) === value) return { same: { what, reason: `already ${to}` } };
+  const note = rq.setting === 'name' ? ' (kept until another scene is recalled, unless a scene is saved)' : '';
+  return { change: { console: rq.console, path, value, what: `${cap(CONSOLE_LABEL[rq.console])}: ${what}, ${from} → ${to}${note}`, reason: `Asked for: ${rq.reason}` } };
+}
+
 function formatOn(path, v) {
   if (path.startsWith('/config/mute/')) return v ? 'on (muting)' : 'off';
   if (/\/mix\/\d\d\/on$/.test(path)) return v ? 'send on' : 'send off';
   return v ? 'on' : 'muted';
 }
 
-function proposeChanges({ title, changes }, ctx) {
+function proposeChanges({ title, changes, save_scene: save }, ctx) {
   const out = [];
   const refused = [];
   const same = [];
@@ -446,6 +508,13 @@ function proposeChanges({ title, changes }, ctx) {
       out.push(r.change);
     }
   }
+  let sceneNote;
+  if (save) {
+    const sc = sceneChanges(ctx.consoles[save.console], save.console, { action: 'save', slot: save.slot, name: save.name, note: save.note, reason: `Asked for: ${title}` });
+    out.push(...sc.changes);
+    refused.push(...sc.refused);
+    sceneNote = sc.note;
+  }
   if (!out.length) return { plan: null, refused, already_so: same, note: 'Nothing to propose.' };
   const plan = ctx.propose({ title: `Ask: ${title}`, changes: out, refused });
   return {
@@ -454,7 +523,29 @@ function proposeChanges({ title, changes }, ctx) {
     refused: plan.refused,
     already_so: same,
     needs_tick: plan.confirmLive,
-    note: 'Nothing has changed yet. A person must review this plan and press Apply with the team PIN.'
+    note: `Nothing has changed yet. A person must review this plan and press Apply with the team PIN.${sceneNote ? ` ${sceneNote}` : ''}`
+  };
+}
+
+function getScenes({ console: cid }, ctx) {
+  const c = need(ctx.consoles, cid);
+  const l = sceneList(c);
+  if (!l.read) throw new ToolError(`The ${CONSOLE_LABEL[cid]}'s scene list hasn't been read yet.`);
+  return { console: cid, scenes: l.scenes, selected_on_desk: l.current, empty_slots: 100 - l.scenes.length };
+}
+
+function proposeScene(rq, ctx) {
+  need(ctx.consoles, rq.console);
+  const sc = sceneChanges(ctx.consoles[rq.console], rq.console, rq);
+  if (!sc.changes.length) return { plan: null, refused: sc.refused, note: 'Nothing to propose.' };
+  const title = rq.action === 'recall' ? `Recall scene ${rq.slot}` : `Save scene${sc.changes.at(-1).name ? ` "${sc.changes.at(-1).name}"` : ''}`;
+  const plan = ctx.propose({ title: `Ask: ${title}`, changes: sc.changes, refused: sc.refused });
+  return {
+    plan_id: plan.id,
+    changes: plan.changes.map(c => c.what),
+    refused: plan.refused,
+    needs_tick: plan.confirmLive,
+    note: `Nothing has changed yet. A person must review this plan and press Apply with the team PIN.${sc.note ? ` ${sc.note}` : ''}${rq.action === 'recall' ? ' Undo after a recall only puts back mutes, faders, sends, names and colours.' : ''}`
   };
 }
 
@@ -470,7 +561,9 @@ const RUN = {
   get_history: getHistory,
   diagnose_signal_path: diagnoseTool,
   troubleshoot: troubleshootTool,
-  propose_changes: proposeChanges
+  get_scenes: getScenes,
+  propose_changes: proposeChanges,
+  propose_scene: proposeScene
 };
 
 /**

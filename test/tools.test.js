@@ -48,10 +48,10 @@ test('every tool has a strict object schema, and the list never offers EQ, gain,
     assert.equal(t.input_schema.type, 'object', t.name);
     assert.equal(t.input_schema.additionalProperties, false, t.name);
   }
-  assert.deepEqual(TOOLS.filter(t => t.kind === 'propose').map(t => t.name), ['propose_changes']);
+  assert.deepEqual(TOOLS.filter(t => t.kind === 'propose').map(t => t.name), ['propose_changes', 'propose_scene']);
   const item = TOOLS.find(t => t.name === 'propose_changes').input_schema.properties.changes.items.properties;
   assert.doesNotMatch(JSON.stringify([item.target, item.setting]), /headamp|phantom|\bgain\b|\beq\b|routing|insert|gate/i);
-  assert.deepEqual(item.setting.enum, ['mute', 'unmute', 'fader', 'send_on', 'send_off', 'send_level']);
+  assert.deepEqual(item.setting.enum, ['mute', 'unmute', 'fader', 'send_on', 'send_off', 'send_level', 'name', 'color']);
   assert.deepEqual(toolSpecs().map(t => Object.keys(t)), TOOLS.map(() => ['name', 'description', 'input_schema']));
 });
 
@@ -206,4 +206,43 @@ test('over HTTP: tools need the team PIN; a proposal becomes a plan that only la
     await foh.stop();
     await mon.stop();
   }
+});
+
+test('names, colours and scenes through the tools', () => {
+  const scene = { '/-show/showfile/scene/000/hasdata': 1, '/-show/showfile/scene/000/name': 'Sunday', '/-show/prepos/current': 0 };
+  const ctx = ctxFor(both({ values: scene }, { values: scene }));
+  const sc = ok(runTool('get_scenes', { console: 'foh' }, ctx));
+  assert.deepEqual(sc.scenes, [{ slot: 0, name: 'Sunday', notes: '' }]);
+  assert.equal(sc.selected_on_desk, 0);
+  // A new scene from a description: the changes, then a save into the first empty slot.
+  let r = ok(runTool('propose_changes', {
+    title: 'Youth night',
+    changes: [
+      { console: 'foh', target: 'ch/17', setting: 'name', name: 'Youth keys', reason: 'youth night' },
+      { console: 'foh', target: 'dca/3', setting: 'color', color: 'green_inv', reason: 'youth night' },
+      { console: 'foh', target: 'ch/8', setting: 'mute', reason: 'youth night' }
+    ],
+    save_scene: { console: 'foh', name: 'Youth night' }
+  }, ctx));
+  const plan = ctx.proposed.at(-1);
+  assert.deepEqual(plan.changes.map(c => c.action || c.path), ['/ch/17/config/name', '/dca/3/config/color', '/ch/08/mix/on', 'sceneSave']);
+  assert.equal(plan.changes[1].value, 10);
+  assert.equal(plan.changes[3].slot, 1);
+  assert.match(r.changes[0], /"Ch 17" → "Youth keys"/);
+  // Refused: too long, the booth talkback, a mute group's colour.
+  assert.match(runTool('propose_changes', { title: 'x', changes: [{ console: 'foh', target: 'ch/5', setting: 'name', name: 'Far too long a name', reason: 'x' }] }, ctx).error, /too long/);
+  r = ok(runTool('propose_changes', { title: 'x', changes: [
+    { console: 'foh', target: 'ch/5', setting: 'name', name: 'Bad\u0007', reason: 'x' },
+    { console: 'mon', target: 'ch/7', setting: 'color', color: 'red', reason: 'x' },
+    { console: 'foh', target: 'mute_group/2', setting: 'name', name: 'Band', reason: 'x' }
+  ] }, ctx));
+  assert.equal(r.plan, null);
+  assert.equal(r.refused.length, 3);
+  // A recall and a save over a scene.
+  r = ok(runTool('propose_scene', { console: 'mon', action: 'recall', slot: 0, reason: 'Sunday' }, ctx));
+  assert.match(r.note, /Undo after a recall/);
+  r = ok(runTool('propose_scene', { console: 'mon', action: 'save', slot: 0, reason: 'update it' }, ctx));
+  assert.deepEqual(ctx.proposed.at(-1).changes.map(c => [c.action, c.slot, c.to ?? c.name]), [['sceneCopy', 0, 99], ['sceneSave', 0, 'Sunday']]);
+  r = ok(runTool('propose_scene', { console: 'mon', action: 'recall', slot: 5, reason: 'x' }, ctx));
+  assert.match(r.refused[0].reason, /empty/);
 });

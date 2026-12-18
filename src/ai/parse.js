@@ -8,6 +8,10 @@
 //   "Joji's in-ear up 2"                     → monitor X32 bus 2 master
 //   "left wedge: take out the click"         → monitor X32 send from ch 4 to bus 11 off
 //   "Blue can't hear herself"                → the in-ear check for Blue
+//   "rename channel 5 to Choir"              → FOH ch 5 name (12 characters at most)
+//   "make the keys blue", "colour dca 3 red" → scribble-strip colours
+//   "recall the Sunday scene on the FOH"     → a scene recall (the server finds the slot)
+//   "save the monitor scene as Youth night"  → a scene save
 //
 // It never builds a console path itself: what it understands goes to propose_changes (or
 // troubleshoot) like any other caller, so the same checks, rules, PIN and read-back apply.
@@ -134,9 +138,105 @@ const NOT_HERE = [
   [/\b(?:gain|trim|preamp|phantom|48 ?v)\b/, 'Preamp gain and 48V are never changed by the bridge; do it at the desk.'],
   [/\b(?:gate|compressor|comp|insert|reverb|delay|effects?|fx)\b/, 'Gates, compressors, inserts and effects are never changed by the bridge.'],
   [/\b(?:route|routing|patch|repatch)\b/, 'Routing is never changed by the bridge.'],
-  [/\b(?:rename|name|colou?r)\b/, 'Channel names and colours come in a later phase.'],
-  [/\b(?:scene|snapshot|recall)\b/, 'Scenes come in a later phase; use the Stream Deck buttons for now.']
+  [/\b(?:delete|erase|clear) (?:the |a |that )?(?:scene|snapshot)\b/, 'The bridge never deletes scenes; do it at the desk.']
 ];
+
+/** "on the monitor X32" / "FOH": which console a request names, if any, and the text without it. */
+function consoleOf(s) {
+  let m = s.match(/\b(?:on |from |for |of |in )?(?:the )?(?:monitor|mon|monitors|stage) ?(?:x32|desk|console|mixer|board)?\b/);
+  if (m) return { console: 'mon', rest: s.replace(m[0], ' ') };
+  m = s.match(/\b(?:on |from |for |of |in )?(?:the )?(?:foh|front of house|main|house) ?(?:x32|desk|console|mixer|board)\b|\b(?:on |from |for |of |in )?(?:the )?(?:foh|front of house)\b/);
+  if (m) return { console: 'foh', rest: s.replace(m[0], ' ') };
+  return { console: undefined, rest: s };
+}
+
+const COLOR_WORDS = { red: 'red', green: 'green', yellow: 'yellow', blue: 'blue', magenta: 'magenta', purple: 'magenta', pink: 'magenta', cyan: 'cyan', 'light blue': 'cyan', white: 'white', none: 'off', 'no colour': 'off', 'no color': 'off', off: 'off' };
+
+/** Scene recall or save → {kind: 'scene', scene: {...}}, for the server to look up and plan. */
+function sceneOf(raw, s) {
+  if (!/\b(?:scene|snapshot)s?\b/.test(s) && !/^(?:please )?(?:recall|load)\b/.test(s)) return null;
+  const { console: cid, rest } = consoleOf(s);
+  const slotM = rest.match(/\b(?:scene|slot|number) ?#?(\d{1,2})\b/);
+  const slot = slotM ? +slotM[1] : undefined;
+  if (/\b(?:recall|load|go to|switch to|bring up|open|pull up|run)\b/.test(rest)) {
+    let name;
+    if (slot === undefined) {
+      const q = raw.match(/["'“”‘’]([^"'“”‘’]{1,24})["'“”‘’]/);
+      name = q ? q[1] : rest.replace(/\b(?:please|can you|could you|recall|load|go to|switch to|bring up|open|pull up|run|the|our|a|scene|snapshot|on|for|both)\b/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!name) return { kind: 'unknown', understood: [], notUnderstood: ['Which scene? Give its number or its name.'] };
+    }
+    return { kind: 'scene', scene: { action: 'recall', console: cid, slot, name }, understood: [`Recall ${slot !== undefined ? `scene ${slot}` : `the scene "${name}"`}${cid ? ` on the ${cid === 'mon' ? 'monitor X32' : 'FOH X32'}` : ''}`], notUnderstood: [] };
+  }
+  if (/\b(?:save|store|keep|snapshot)\b/.test(rest)) {
+    const nm = raw.match(/\b(?:as|called|named|name it)\s+["'“”‘’]?([^"'“”‘’]{1,40}?)["'“”‘’]?\s*(?:(?:in|into|to|on)\s+(?:slot|scene)\s*\d{1,2}|(?:on|for)\s+the\s+\w+(?:\s+x32)?)?\s*[.!]?$/i);
+    const name = nm ? nm[1].trim() : '';
+    if (!cid) return { kind: 'unknown', understood: [], notUnderstood: ['Save which console: the FOH X32 or the monitor X32?'] };
+    if (!name) return { kind: 'unknown', understood: [], notUnderstood: ['What should the scene be called? Say "save the FOH scene as Sunday".'] };
+    if (name.length > 24) return { kind: 'unknown', understood: [], notUnderstood: ['A scene name is at most 24 characters.'] };
+    return { kind: 'scene', scene: { action: 'save', console: cid, slot, name }, understood: [`Save the ${cid === 'mon' ? 'monitor X32' : 'FOH X32'} as it is now into ${slot !== undefined ? `scene ${slot}` : 'the first empty scene'}, called "${name}"`], notUnderstood: [] };
+  }
+  return { kind: 'unknown', understood: [], notUnderstood: ['Recall a scene or save one? Say "recall scene 3 on the FOH" or "save the monitor scene as Youth night".'] };
+}
+
+/** One strip a name or colour goes on, as propose_changes targets. */
+function labelTarget(t) {
+  if (t.booth) return { error: 'The booth talkback (monitor X32 channel 7) is never changed by the bridge.' };
+  if (t.muteGroup) return { error: "Mute groups don't have names or colours." };
+  if (t.ch) return { targets: t.ch.map(n => `ch/${n}`) };
+  if (t.auxin) return { targets: t.auxin.map(n => `auxin/${n}`) };
+  if (t.dca) return { targets: [`dca/${t.dca}`] };
+  if (t.bus) return { targets: [`bus/${t.bus}`] };
+  if (t.mtx) return { targets: [`mtx/${t.mtx}`] };
+  if (t.main) return { targets: ['main'] };
+  return { error: `Couldn't tell which strip ${t.label} is.` };
+}
+
+/** "rename channel 5 to Choir", "call DCA 3 Keys" → names. */
+function nameOf(raw, s) {
+  const m = s.match(/^(?:please |can you |could you )?(?:rename|name|call|label)\b(.+?)\b(?:to|as)\b(.+)$/) || s.match(/^(?:please |can you |could you )?(?:rename|name|call|label)\s+((?:the )?(?:channel|ch\.?|dca|bus|mix|matrix|mtx|aux ?in(?:put)?) ?\d{1,2})\s+(.+)$/);
+  if (!m) return null;
+  const { console: cid, rest } = consoleOf(m[1]);
+  const { targets } = targetsOf(rest);
+  const good = targets.filter(t => !t.bad);
+  if (good.length !== 1) return { kind: 'unknown', understood: [], notUnderstood: ['Name one channel, DCA, bus or matrix at a time, like "rename channel 5 to Choir".'] };
+  const r = labelTarget(good[0]);
+  if (r.error) return { kind: 'unknown', understood: [], notUnderstood: [r.error] };
+  if (r.targets.length !== 1) return { kind: 'unknown', understood: [], notUnderstood: [`${good[0].label} is ${r.targets.length} channels; name one at a time.`] };
+  // The name keeps the case it was typed in.
+  const at = raw.toLowerCase().lastIndexOf(m[2].trim());
+  const name = (at >= 0 ? raw.slice(at, at + m[2].trim().length) : m[2]).trim().replace(/^["'“”‘’]|["'“”‘’.]$/g, '').trim();
+  if (!name || name.length > 12) return { kind: 'unknown', understood: [], notUnderstood: [`A name is 1 to 12 characters${name ? `; "${name}" is ${name.length}` : ''}.`] };
+  const con = cid || 'foh';
+  const title = raw.trim().replace(/\s+/g, ' ').slice(0, 70);
+  return { kind: 'changes', title, input: { title, changes: [{ console: con, target: r.targets[0], setting: 'name', name, reason: title }] }, understood: [`${good[0].label} on the ${con === 'mon' ? 'monitor X32' : 'FOH X32'}: name it "${name}"`], notUnderstood: [] };
+}
+
+/** "make the keys blue", "colour channel 8 red (inverted)" → scribble-strip colours. */
+function colourOf(raw, s) {
+  const words = Object.keys(COLOR_WORDS).sort((a, b) => b.length - a.length).map(esc).join('|');
+  const m = s.match(new RegExp(`^(?:please |can you |could you )?(?:make|turn|paint|colou?r|set|change)\\b(.+?)\\b(?:to |in |the colou?r )*(${words})(?: (inverted|inverse|solid|full|lit))?(?: colou?r)?[.!]?$`));
+  if (!m) return null;
+  // "turn channel 5 off" is a mute, not a colour.
+  if (m[2] === 'off' && !/\bcolou?r\b/.test(s)) return null;
+  const { console: cid, rest } = consoleOf(m[1].replace(/\b(?:the )?colou?r of\b/, ' '));
+  const { targets } = targetsOf(rest);
+  const good = targets.filter(t => !t.bad);
+  if (!good.length) return null;
+  const color = COLOR_WORDS[m[2]] + (m[3] && COLOR_WORDS[m[2]] !== 'off' ? '_inv' : '');
+  const con = cid || 'foh';
+  const title = raw.trim().replace(/\s+/g, ' ').slice(0, 70);
+  const changes = [];
+  const understood = [];
+  const notUnderstood = [];
+  for (const t of good) {
+    const r = labelTarget(t);
+    if (r.error) { notUnderstood.push(r.error); continue; }
+    for (const target of r.targets) changes.push({ console: con, target, setting: 'color', color, reason: title });
+    understood.push(`${t.label}${t.ch ? ` (ch ${t.ch.join(', ')})` : ''} on the ${con === 'mon' ? 'monitor X32' : 'FOH X32'}: ${color === 'off' ? 'no colour' : `${color.replace('_inv', '')}${m[3] ? ', inverted (the whole strip lit)' : ''}`}`);
+  }
+  if (!changes.length) return { kind: 'unknown', understood: [], notUnderstood };
+  return { kind: 'changes', title, input: { title, changes }, understood, notUnderstood };
+}
 
 const say = n => `${n > 0 ? '+' : ''}${n} dB`;
 
@@ -204,6 +304,7 @@ function problemOf(s) {
  * Read one request.
  * @param {string} text
  * @returns {{kind: 'changes', title: string, input: object, understood: string[], notUnderstood: string[]}
+ *   | {kind: 'scene', scene: {action: 'recall'|'save', console?: string, slot?: number, name?: string}, understood: string[], notUnderstood: string[]}
  *   | {kind: 'troubleshoot', query: object, understood: string[], notUnderstood: string[]}
  *   | {kind: 'unknown', understood: string[], notUnderstood: string[]}}
  */
@@ -214,6 +315,9 @@ export function parse(text) {
   if (!s0) return help;
 
   for (const [re, why] of NOT_HERE) if (re.test(s0)) return { kind: 'unknown', understood: [], notUnderstood: [why] };
+
+  const labelled = sceneOf(raw, s0) || nameOf(raw, s0) || colourOf(raw, s0);
+  if (labelled) return labelled;
 
   const problem = problemOf(s0);
   if (problem) return { kind: 'troubleshoot', query: problem.query, understood: [problem.line], notUnderstood: [] };

@@ -189,7 +189,70 @@
       }
     }
     loadApplied();
+    loadScenes();
   }
+
+  /* ---------- scenes ---------- */
+  let sceneConsole = 'foh';
+  let scenes = null;
+  document.querySelectorAll('[data-scene-console]').forEach(b => b.addEventListener('click', () => {
+    sceneConsole = b.dataset.sceneConsole;
+    document.querySelectorAll('[data-scene-console]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    renderScenes();
+  }));
+  async function loadScenes() {
+    try { scenes = await api('/api/scenes'); } catch { scenes = null; }
+    renderScenes();
+  }
+  function renderScenes() {
+    const list = $('#scene-list');
+    list.replaceChildren();
+    const s = scenes?.[sceneConsole];
+    const form = $('#scene-save');
+    if (!s || !s.read) {
+      list.append(el('li', 'note', s && !s.online ? `The ${s.label} isn't connected.` : "The scene list hasn't been read yet."));
+      form.hidden = true;
+      return;
+    }
+    form.hidden = false;
+    if (!s.scenes.length) list.append(el('li', 'note', 'No scenes saved on this console.'));
+    for (const sc of s.scenes) {
+      const li = el('li', sc.slot === s.current ? 'current' : null);
+      const txt = el('span');
+      txt.append(el('b', null, `${String(sc.slot).padStart(2, '0')} ${sc.name}`));
+      if (sc.notes) txt.append(el('small', null, sc.notes));
+      if (sc.slot === s.current) txt.append(el('small', null, 'Selected on the desk'));
+      const b = el('button', 'btn', 'Recall');
+      b.type = 'button';
+      b.addEventListener('click', () => scenePlan({ action: 'recall', slot: sc.slot }));
+      li.append(txt, b);
+      list.append(li);
+    }
+    const sel = form.slot;
+    const first = el('option', null, 'First empty slot');
+    first.value = '';
+    sel.replaceChildren(first);
+    for (const sc of s.scenes) {
+      const o = el('option', null, `${sc.slot}: over "${sc.name}" (backed up first)`);
+      o.value = sc.slot;
+      sel.append(o);
+    }
+  }
+  async function scenePlan(body) {
+    const msg = $('#scene-msg');
+    msg.className = 'msg';
+    msg.textContent = '';
+    try {
+      const p = await api('/api/scenes/plan', { method: 'POST', body: JSON.stringify({ console: sceneConsole, ...body }) });
+      afterApply = loadScenes;
+      renderPlan(p, $('#tab-startup'));
+    } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
+  }
+  $('#scene-save').addEventListener('submit', ev => {
+    ev.preventDefault();
+    const f = ev.target;
+    scenePlan({ action: 'save', name: f.elements.name.value, note: f.elements.note.value, slot: f.elements.slot.value === '' ? undefined : Number(f.elements.slot.value) });
+  });
 
   async function pressButton(action, label) {
     const msg = $('#start-msg');
@@ -279,7 +342,7 @@
     for (const [id, label] of [['foh', 'FOH X32'], ['mon', 'Monitor X32']]) {
       const ch = plan.changes.filter(c => c.console === id);
       // A fix or a Levels change touches one console; don't list the other as "already right".
-      if (!ch.length && /^(Fix|Levels):/.test(plan.title)) continue;
+      if (!ch.length && /^(Fix|Levels):|^(Recall scene|Save a scene)/.test(plan.title)) continue;
       const g = el('div', 'plan-group');
       const head = `${label}: ${ch.length ? `${ch.length} change${ch.length === 1 ? '' : 's'}` : 'already right'}`;
       const ul = el('ul');
@@ -348,7 +411,13 @@
     sum.textContent = failed.length
       ? `${r.results.length - failed.length} of ${r.results.length} changes landed. The ones marked Problem didn't: check them on the console.`
       : r.results.length === 1 ? 'The change landed on the console.' : `All ${r.results.length} changes landed on the consoles.`;
-    $('#result-list').replaceChildren(...r.results.map(x => stepItem({ title: x.what, status: x.landed ? 'ok' : 'problem', detail: x.landed ? 'Confirmed on the console.' : 'The console reported a different value.' })));
+    $('#result-list').replaceChildren(...r.results.map(x => stepItem({
+      title: x.what,
+      status: x.landed ? 'ok' : 'problem',
+      detail: !x.landed ? 'The console reported a different value.'
+        : x.action === 'sceneLoad' ? `Recalled. ${x.moved} mute, fader, send, name or colour setting${x.moved === 1 ? '' : 's'} changed; Undo can put those back.`
+          : 'Confirmed on the console.'
+    })));
   }
 
   async function loadApplied() {
@@ -376,10 +445,13 @@
     if (confirmLive && !confirm('The service is on. Have you checked this undo with whoever is at the desk?')) return;
     try {
       const r = await act(`/api/applied/${id}/undo`, { confirmLive });
-      const skipped = r.results.filter(x => x.status === 'skipped').length;
-      const failed = r.results.filter(x => x.status === 'failed').length;
-      alert(`Undone. ${r.results.length - skipped - failed} restored${skipped ? `, ${skipped} left alone because they were changed again since` : ''}${failed ? `, ${failed} didn't land` : ''}.`);
+      const plain = r.results.filter(x => !x.action);
+      const skipped = plain.filter(x => x.status === 'skipped').length;
+      const failed = plain.filter(x => x.status === 'failed').length;
+      const notes = r.results.filter(x => x.action && x.why).map(x => `\n• ${x.why}`).join('');
+      alert(`Undone. ${plain.length - skipped - failed} restored${skipped ? `, ${skipped} left alone because they were changed again since` : ''}${failed ? `, ${failed} didn't land` : ''}.${notes}`);
       loadApplied();
+      loadScenes();
     } catch (e) { alert(e.message); }
   }
 

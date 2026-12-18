@@ -56,6 +56,22 @@
       <div id="start-buttons" class="problems"></div>
       <p id="start-msg" class="msg" role="status"></p>
     </div>
+    <div class="card" id="scenes-card">
+      <h2>Scenes</h2>
+      <p class="note">Recall a scene, or save a console as it is now. Recalling replaces most of that console's settings, so it always asks for the tick; Undo only puts back mutes, faders, sends, names and colours. Saving over a scene backs it up to an empty slot first. Scenes are never deleted from here.</p>
+      <div class="pick" role="group" aria-label="Console">
+        <button data-scene-console="foh" class="seg on" aria-pressed="true">FOH X32</button>
+        <button data-scene-console="mon" class="seg" aria-pressed="false">Monitor X32</button>
+      </div>
+      <ul id="scene-list" class="scene-list"></ul>
+      <form id="scene-save" class="form scene-save">
+        <label>Save as <input name="name" maxlength="24" required placeholder="Scene name"></label>
+        <label>Into slot <select name="slot"></select></label>
+        <label>Note <input name="note" maxlength="48" placeholder="Optional"></label>
+        <button class="btn" type="submit">Build the plan</button>
+      </form>
+      <p id="scene-msg" class="msg" role="status"></p>
+    </div>
     <div class="card">
       <h2>2. What are you starting up?</h2>
       <div class="pick" role="group" aria-label="Service">

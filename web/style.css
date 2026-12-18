@@ -191,3 +191,11 @@ fieldset.safety legend { padding: 0 6px; font-weight: 600; }
 .bubble .notice { display: block; margin-top: 6px; color: var(--warn, #e0b341); font-size: 13px; white-space: normal; }
 .ai-provider { border: 1px solid var(--edge); border-radius: 8px; padding: 10px; display: grid; gap: 8px; margin-bottom: 10px; }
 .ai-provider legend { padding: 0 4px; color: var(--ink); }
+.scene-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.scene-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid #142033; }
+.scene-list li span { display: flex; flex-direction: column; min-width: 0; }
+.scene-list li small { color: #8fa3bf; font-size: 12px; }
+.scene-list li.current b::after { content: " ●"; color: #4ade80; }
+.scene-save { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 12px; }
+.scene-save label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; flex: 1 1 10em; min-width: 0; }
+.scene-save select, .scene-save input { max-width: 100%; min-width: 0; box-sizing: border-box; }

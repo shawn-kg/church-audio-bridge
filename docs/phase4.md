@@ -6,14 +6,14 @@ Phase 4 lets someone type what they want or what's wrong ("Blue can't hear herse
 
 - **JavaScript, no new packages.** It runs in the same Node program as the rest of the bridge.
 - **The AI never changes a console by itself.** Whatever it wants to change becomes a plan, shown with Apply, and goes through the same path as Start up, Levels and Troubleshoot: the rules, the team PIN, the Sunday lock, read-back and Undo.
-- **What the AI can propose:** mutes, faders and sends; DCA mutes and faders; main L/R and matrices; mute groups. All within the limits.
+- **What the AI can propose:** mutes, faders and sends; DCA mutes and faders; main L/R and matrices; mute groups; names and colours; scene recalls and saves (from 4.6). All within the limits.
 - **What it can't propose, even though the bridge can read it:**
   - EQ
   - preamp gain
   - 48V (Troubleshoot can still offer 48V for an input listed as needing it)
   - routing and the patch
   - gate, compressor and inserts
-  - names, colours and scenes, until step 4.6 (below)
+  - deleting a scene
 
   It can explain these and say what to do at the desk.
 - **Names, colours and scenes come later (4.6), all three kinds of scene work.** Decided in December 2026, after 4.1:
@@ -43,7 +43,7 @@ Phase 4 lets someone type what they want or what's wrong ("Blue can't hear herse
 | 4.3 | The LLM provider interface (Groq, Gemini) and the agent loop, with a step limit and a time limit | Done |
 | 4.4 | The Ask tab on the LLM: answers in words as well as plans, with the parser kept as the fallback | Done |
 | 4.5 | First check at church (paste the keys, Test each, then the checks below): compare the patch, gate and tap readings with the desks; a small asked-for change outside a service, then Undo | |
-| 4.6 | Names, colours and scenes (see Decisions) | |
+| 4.6 | Names, colours and scenes (see Decisions and below) | Done |
 
 ## The tools (4.1)
 
@@ -121,6 +121,22 @@ Both are free and need no card. Leave billing off: then nothing can be charged, 
 3. On the bridge: **Settings → AI for the Ask tab**, unlock, paste each key in its box, Main = Google Gemini, Backup = Groq, **Save**, then **Test** on each.
 
 If a key is ever shared or lost, delete it on the provider's site and paste a new one. On Gemini's free tier Google may use what is sent to improve its products; the bridge only sends the question and console facts, never PINs.
+
+## Names, colours and scenes (4.6)
+
+Done in December 2026, against the simulator. At church, check the scene list against the desks' own lists (step 4.5).
+
+**Names and colours.** "rename channel 5 to Choir", "call DCA 3 Keys", "make the keys blue", "colour channel 8 red inverted" (inverted lights the whole strip), on channels, aux ins, buses, matrices, main L/R and DCAs of either console ("rename monitor channel 9 to Wireless 2"). A name is at most 12 plain characters; colours are the X32's 16 (8 colours, each plain or inverted, and off). Mute groups have neither, and the monitor X32's channel 7 is still never touched. They are ordinary plan changes: team PIN, read-back and Undo. A name lives in the console's current settings, so recalling a scene brings back the scene's names: save the scene to keep a rename.
+
+**The Scenes card** (Start up tab) lists each console's saved scenes (slot, name, notes, and the one selected on the desk), with **Recall** and **Save as**.
+
+- **Recall** (`/load`) replaces most of a console's settings at once. It always needs the tick box, outside the service too, because Undo after a recall is partial. Before loading, the bridge notes every mute, fader, send, DCA, main, matrix, mute group, name and colour; after loading it reads the whole console again and keeps what changed. Undo puts those back (leaving alone anything changed since) and says that the rest of the scene (EQ, gain, routing, effects) can't be undone. The history logs the recall's changes as "scene N recalled by the bridge".
+- **Save** (`/save`) stores the console as it is now. Into an empty slot (the first one, unless one is picked), it's a new scene; Undo leaves it there, to delete at the desk if it isn't wanted. Over an existing scene, the plan first copies it (`/copy`) to the highest empty slot as a backup, then saves; the tick box says so. If the backup doesn't land, the save isn't sent. Undo copies the backup back and keeps the backup too.
+- The bridge never deletes a scene.
+
+**From the Ask box:** "recall scene 3 on the FOH", "load the Sunday Malayalam scene" (found by name; if more than one matches, it asks which), "save the monitor scene as Youth night", and with the AI, a new scene from a description: the AI proposes the mutes, faders and names, with `save_scene` to save them into an empty slot in the same plan. The AI's tools are `get_scenes`, `propose_scene` and the name, colour and `save_scene` parts of `propose_changes`.
+
+**Not checked on a real X32 yet** (step 4.5): that `/save`, `/load` and `/copy` answer with `,si scene 1` as the OSC documentation says, that `/copy` onto a slot that was just backed up behaves (Undo uses it), and what a recall reports through `/xremote` (the bridge reads everything again afterwards, so it doesn't depend on that).
 
 ## The signal-path engine
 

@@ -156,6 +156,44 @@ export class X32Client extends EventEmitter {
     this._sendWithArgs(path, [{ type, value }]);
   }
 
+  /**
+   * Send a scene command (/save, /load or /copy) and wait for the console's
+   * "/<cmd> ,si scene 1|0" answer. Resolves true, false, or undefined on timeout.
+   * While a recall runs, the changes the console reports are tagged with `tag`.
+   */
+  command(address, args, { tag, timeoutMs = 3000 } = {}) {
+    if (!this.socket || !['/save', '/load', '/copy'].includes(address)) return Promise.reject(new Error(`Can't send ${address}`));
+    if (tag) this._tag = { source: tag, until: Date.now() + 8000 };
+    return new Promise(resolve => {
+      const key = `cmd:${address}`;
+      const list = this._waiters.get(key) || [];
+      const done = v => { clearTimeout(timer); resolve(v); };
+      const timer = setTimeout(() => {
+        this._waiters.set(key, (this._waiters.get(key) || []).filter(f => f !== done));
+        resolve(undefined);
+      }, timeoutMs);
+      list.push(done);
+      this._waiters.set(key, list);
+      this._sendWithArgs(address, args);
+    });
+  }
+
+  /**
+   * Read every mirrored setting again (after a scene recall, which changes far more than
+   * the console reports one by one). Changes found are tagged with `tag`.
+   */
+  async resync(tag) {
+    if (!this.socket) return;
+    this._tag = { source: tag, until: Date.now() + 60000 };
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    for (const path of this.params.keys()) {
+      this._send(path);
+      await wait(this.timing.pace);
+    }
+    await wait(400);
+    this._tag = null;
+  }
+
   /** Ask the console for one setting and wait for its answer (undefined on timeout). */
   readBack(path, timeoutMs = 1500) {
     return new Promise(resolve => {
@@ -235,6 +273,16 @@ export class X32Client extends EventEmitter {
       return;
     }
 
+    if (['/save', '/load', '/copy'].includes(msg.address) && msg.args[0]?.value === 'scene') {
+      const key = `cmd:${msg.address}`;
+      const waiting = this._waiters.get(key);
+      if (waiting && waiting.length) {
+        this._waiters.delete(key);
+        waiting.forEach(f => f(msg.args[1]?.value === 1));
+      }
+      return;
+    }
+
     const param = this.params.get(msg.address);
     if (!param || msg.args.length === 0) return;
     const value = msg.args[0].value;
@@ -257,7 +305,8 @@ export class X32Client extends EventEmitter {
         const own = this._own.get(msg.address);
         const mine = own && own.until > Date.now() && (typeof value === 'number' ? Math.abs(value - own.value) < 0.002 : value === own.value);
         if (mine) this._own.delete(msg.address);
-        this.emit('change', { console: this.id, path: msg.address, kind: param.kind, from: old, to: value, at: Date.now(), ...(mine ? { source: 'bridge (approved change)' } : {}) });
+        const tag = !mine && this._tag && this._tag.until > Date.now() ? this._tag.source : null;
+        this.emit('change', { console: this.id, path: msg.address, kind: param.kind, from: old, to: value, at: Date.now(), ...(mine ? { source: 'bridge (approved change)' } : tag ? { source: tag } : {}) });
       } else if (this.everSynced) {
         // Re-reading after the console was unreachable: report what changed meanwhile.
         this.emit('change', { console: this.id, path: msg.address, kind: param.kind, from: old, to: value, at: Date.now(), source: 'changed while the console was not answering' });

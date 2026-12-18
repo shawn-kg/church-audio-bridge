@@ -1,6 +1,7 @@
 // A small X32 simulator for development and tests.
 // It answers /xinfo, replies to value queries, accepts set messages and reports
 // changes to clients that sent /xremote in the last 10 seconds, like the real console.
+// It also keeps scenes: /save, /load and /copy work on snapshots of its values.
 //
 //   node sim/x32-sim.js --port 10023 --name FOH-X32 [--wiggle]
 //
@@ -24,6 +25,7 @@ export class X32Sim {
     this.meterLevels = new Array(96).fill(0.1);
     this.mixLevels = new Array(49).fill(0.1);
     this.meterSubs = new Map(); // "addr:port" -> expiry
+    this.scenes = new Map(); // slot -> Map of values (everything outside /-show)
     for (const p of mirroredParams({ headamps: true })) {
       this.types.set(p.path, p.type);
       this.values.set(p.path, defaultValue(p));
@@ -89,6 +91,15 @@ export class X32Sim {
       }
       return;
     }
+    if (['/save', '/load', '/copy'].includes(msg.address) && msg.args[0]?.value === 'scene') {
+      const a = msg.args.map(x => x.value);
+      let ok = false;
+      if (msg.address === '/save') ok = this.saveScene(a[1], a[2], a[3] ?? '', rinfo);
+      if (msg.address === '/load') ok = this.loadScene(a[1], rinfo);
+      if (msg.address === '/copy') ok = this.copyScene(a[1], a[2], rinfo);
+      this.socket.send(encode(msg.address, [{ type: 's', value: 'scene' }, { type: 'i', value: ok ? 1 : 0 }]), rinfo.port, rinfo.address);
+      return;
+    }
     if (msg.address === '/xremote') {
       this.subscribers.set(`${rinfo.address}:${rinfo.port}`, Date.now() + 10000);
       return;
@@ -97,6 +108,37 @@ export class X32Sim {
     if (msg.args.length === 0) this._reply(msg.address, rinfo);
     // A real X32 holds send levels in 161 steps, so a value sent between steps reads back rounded.
     else this.set(msg.address, /\/level$/.test(msg.address) && typeof msg.args[0].value === 'number' ? Math.round(msg.args[0].value * 160) / 160 : msg.args[0].value, rinfo);
+  }
+
+  /** Save the desk as it is now into a scene slot (0-99). */
+  saveScene(slot, name, note = '', from = null) {
+    if (!Number.isInteger(slot) || slot < 0 || slot > 99 || typeof name !== 'string') return false;
+    const snap = new Map();
+    for (const [path, v] of this.values) if (!path.startsWith('/-show/')) snap.set(path, v);
+    this.scenes.set(slot, snap);
+    const base = `/-show/showfile/scene/${String(slot).padStart(3, '0')}`;
+    this.set(`${base}/name`, name.slice(0, 24), from);
+    this.set(`${base}/notes`, String(note).slice(0, 48), from);
+    this.set(`${base}/hasdata`, 1, from);
+    return true;
+  }
+
+  /** Recall a scene: every value it holds that differs is set, and reported, as on the desk. */
+  loadScene(slot) {
+    const snap = this.scenes.get(slot);
+    if (!snap) return false;
+    for (const [path, v] of snap) if (this.values.get(path) !== v) this.set(path, v);
+    this.set('/-show/prepos/current', slot);
+    return true;
+  }
+
+  copyScene(from, to) {
+    const snap = this.scenes.get(from);
+    if (!snap || !Number.isInteger(to) || to < 0 || to > 99) return false;
+    this.scenes.set(to, new Map(snap));
+    const b = n => `/-show/showfile/scene/${String(n).padStart(3, '0')}`;
+    for (const f of ['name', 'notes', 'hasdata']) this.set(`${b(to)}/${f}`, this.values.get(`${b(from)}/${f}`));
+    return true;
   }
 
   /** Set a bus master's meter level (linear). */
@@ -136,6 +178,8 @@ export function defaultValue(p) {
   switch (p.kind) {
     case 'name': return p.path.startsWith('/ch/') ? `Ch ${n}` : '';
     case 'color': return 0;
+    case 'sceneName': case 'sceneNotes': return '';
+    case 'sceneHas': case 'sceneCurrent': return 0;
     case 'on': return 1;
     case 'fader': return 0.75; // 0 dB
     case 'sendOn': return 1;
