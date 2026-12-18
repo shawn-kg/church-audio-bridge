@@ -370,7 +370,12 @@
     const v = $('#verdict');
     v.textContent = r.verdict;
     v.className = 'verdict' + (r.verdict.startsWith('Found it') ? ' problem' : r.verdict.startsWith('Everything') ? ' fine' : '');
-    $('#steps').replaceChildren(...r.steps.map(st => {
+    // Long lists (the hidden-mutes scan) show what needs attention and fold the rest away.
+    const fold = r.steps.length > 14;
+    const shown = fold ? r.steps.filter(st => st.status !== 'ok') : r.steps;
+    const folded = fold ? r.steps.filter(st => st.status === 'ok') : [];
+    const wasOpen = $('#steps-ok')?.open;
+    $('#steps').replaceChildren(...shown.map(st => {
       const li = el('li');
       li.append(el('span', `badge ${st.status}`, BADGE[st.status]));
       const body = el('div');
@@ -379,6 +384,25 @@
       li.append(body);
       return li;
     }));
+    if (folded.length) {
+      const d = el('details');
+      d.id = 'steps-ok';
+      d.open = !!wasOpen;
+      d.append(el('summary', null, `${folded.length} other checks are OK (show them)`));
+      const ol = el('ol', 'steps');
+      for (const st of folded) {
+        const li = el('li');
+        li.append(el('span', 'badge ok', BADGE.ok));
+        const body = el('div');
+        body.append(el('div', 't', st.title), el('div', 'd', st.detail));
+        li.append(body);
+        ol.append(li);
+      }
+      d.append(ol);
+      const li = el('li', 'folded');
+      li.append(d);
+      $('#steps').append(li);
+    }
     showFixes(r);
   }
 
@@ -397,7 +421,18 @@
     card.hidden = !r.fixes.length; // with nothing to change on a console, the steps below say it all
     $('#ts-fix-console').hidden = !r.fixes.length;
     $('#ts-fix-hand').hidden = !r.byHand.length;
-    $('#ts-fixes').replaceChildren(...r.fixes.map(f => el('li', null, `${f.console === 'foh' ? 'FOH X32' : 'Monitor X32'}: ${f.what}`)));
+    $('#ts-fixes').replaceChildren(...r.fixes.map(f => {
+      // Each fix can be unticked: a DCA or mute group may be muted on purpose.
+      const li = el('li');
+      const lab = el('label', 'fix-pick');
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.checked = true;
+      cb.value = `${f.console}|${f.path}`;
+      lab.append(cb, document.createTextNode(` ${f.console === 'foh' ? 'FOH X32' : 'Monitor X32'}: ${f.what}`));
+      li.append(lab);
+      return li;
+    }));
     $('#ts-hand').replaceChildren(...r.byHand.map(t => el('li', null, t)));
     $('#ts-fix-msg').textContent = '';
     // Once it's fixed (or the problem changed), a plan built for the old problem goes away.
@@ -408,7 +443,8 @@
     msg.className = 'msg';
     msg.textContent = '';
     try {
-      const p = await api('/api/plans', { method: 'POST', body: JSON.stringify({ troubleshoot: query }) });
+      const only = [...document.querySelectorAll('#ts-fixes input:checked')].map(cb => cb.value);
+      const p = await api('/api/plans', { method: 'POST', body: JSON.stringify({ troubleshoot: query, only }) });
       afterApply = () => check();
       renderPlan(p, $('#tab-troubleshoot'));
       $('#plan-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -683,14 +719,36 @@
     }, 1500);
   }
 
+  /* ---------- heads-up banner: hidden mutes ---------- */
+  let alertsTimer = null;
+  let alertsAt = 0;
+  async function loadAlerts() {
+    try {
+      const { alerts } = await api('/api/alerts');
+      $('#alerts').hidden = !alerts.length;
+      $('#alerts-text').textContent = alerts.length <= 3
+        ? `${alerts.join('. ')}.`
+        : `${alerts.slice(0, 3).join('. ')}. And ${alerts.length - 3} more.`;
+    } catch { /* the banner is a nicety; leave it as it was */ }
+  }
+  const loadAlertsSoon = () => { clearTimeout(alertsTimer); alertsTimer = setTimeout(loadAlerts, 1000); };
+  $('#alerts-open').addEventListener('click', async () => {
+    showTab('troubleshoot');
+    await loadTroubleshoot();
+    pickProblem(ts.problems.find(p => p.id === 'scan'));
+  });
+
   /* ---------- live updates ---------- */
   const events = new EventSource('/api/events');
   events.addEventListener('status', e => {
     renderConsoles(JSON.parse(e.data));
     if (tab === 'status') loadChannels();
+    // Status arrives often; look for hidden mutes at most every 5 seconds.
+    if (Date.now() - alertsAt > 5000) { alertsAt = Date.now(); loadAlerts(); }
   });
   events.addEventListener('logged', e => {
     if (tab === 'levels') refreshStripsSoon();
+    loadAlertsSoon();
     if (tab !== 'history') return;
     const list = $('#changes');
     if (list.firstChild && list.firstChild.textContent === 'No changes logged yet.') list.replaceChildren();
@@ -698,4 +756,5 @@
   });
 
   showTab('status');
+  loadAlerts();
 })();

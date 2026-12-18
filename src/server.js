@@ -191,6 +191,13 @@ export function createServer(ctx) {
         });
       }
 
+      // Things muted or turned down that nobody would notice (DCAs, mute groups, masters), for the banner on every tab.
+      if (route === 'GET /api/alerts') {
+        const r = diagnose({ problem: 'scan' }, { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') }, troubleOpts);
+        // "FOH X32: DCA 3 (Keys) is muted."
+        return send(res, 200, { alerts: r.steps.filter(s => s.status === 'problem').map(s => `${s.title.split(' · ')[0]}: ${s.detail.split('. ')[0].replace(/\.$/, '')}`) });
+      }
+
       if (route === 'POST /api/troubleshoot') {
         const body = await readJson(req);
         // Meters are only requested while someone is troubleshooting.
@@ -289,7 +296,9 @@ export function createServer(ctx) {
         if (body.troubleshoot) {
           // The fixes are worked out again here from the consoles as they are now, never taken from the page.
           const r = diagnose(body.troubleshoot, consoles, troubleOpts);
-          if (!r.fixes.length) return send(res, 409, { error: 'Nothing on the consoles needs fixing for this any more.' });
+          // The page may untick fixes (a DCA muted on purpose); it can only narrow the list, never add to it.
+          if (Array.isArray(body.only)) r.fixes = r.fixes.filter(f => body.only.includes(`${f.console}|${f.path}`));
+          if (!r.fixes.length) return send(res, 409, { error: body.only ? 'Tick at least one fix.' : 'Nothing on the consoles needs fixing for this any more.' });
           setup = {
             title: `Fix: ${r.title}`,
             steps: [],

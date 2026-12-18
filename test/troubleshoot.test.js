@@ -121,3 +121,43 @@ test('a main fader remembered above 0 dB is only brought back to 0 dB', () => {
   assert.equal(r.fixes[0].path, '/main/st/mix/fader');
   assert.equal(r.fixes[0].value, dbToFader(0));
 });
+
+/* ---------- DCAs and mute groups ---------- */
+
+test('a channel in a mute group that is on: found, with a fix that turns the group off', () => {
+  const foh = fakeConsole({ headamps: true, values: { '/ch/13/grp/mute': 0b100, '/ch/14/grp/mute': 0b100, '/config/mute/3': 1, '/ch/13/mix/06/on': 1, '/ch/13/mix/06/level': 0.75 } });
+  const r = diagnose({ problem: 'channel', channel: 13 }, { foh, mon: fakeConsole() });
+  const s = firstProblem(r);
+  assert.equal(s.title, 'Mute group 3');
+  assert.match(s.detail, /Ch 13, Ch 14/);
+  assert.deepEqual(r.fixes.map(f => [f.path, f.value]), [['/config/mute/3', 0]]);
+});
+
+test("an in-ear: a DCA mute on the monitor X32 is found, but a DCA fader isn't checked (sends are pre-fader)", () => {
+  const mon = fakeConsole({ values: { '/ch/15/mix/07/level': 0.75, '/ch/15/grp/dca': 0b1, '/dca/1/on': 0, '/dca/1/fader': 0 } });
+  const r = diagnose({ problem: 'inear', person: 'blue' }, { foh: fakeConsole({ headamps: true }), mon });
+  assert.equal(firstProblem(r).title, 'DCA 1 mute');
+  assert.ok(!r.steps.some(s => s.title === 'DCA 1 fader'));
+});
+
+test('the hidden-mutes scan finds DCAs in use, mute groups and masters on both consoles', () => {
+  const foh = fakeConsole({ headamps: true, values: {
+    '/ch/13/grp/dca': 0b10, '/dca/2/config/name': 'Vocals', '/dca/2/on': 0, // in use and muted
+    '/dca/5/on': 0, // muted but nothing assigned: ignored
+    '/ch/20/grp/mute': 0b1, '/config/mute/1': 1,
+    '/mtx/03/mix/fader': 0
+  } });
+  const mon = fakeConsole({ values: { '/bus/05/grp/dca': 0b1000, '/dca/4/fader': 0 } });
+  const r = diagnose({ problem: 'scan' }, { foh, mon });
+  const problems = r.steps.filter(s => s.status === 'problem').map(s => s.title);
+  assert.deepEqual(problems, ['FOH X32 · DCA 2 (Vocals) mute', 'FOH X32 · mute group 1', 'FOH X32 · Matrix 3 fader', 'Monitor X32 · DCA 4 fader']);
+  assert.match(r.steps.find(s => s.title === 'FOH X32 · DCA 2 (Vocals) mute').detail, /controls Ch 13/);
+  assert.deepEqual(r.fixes.map(f => `${f.console}${f.path}`), ['foh/dca/2/on', 'foh/config/mute/1', 'foh/mtx/03/mix/fader', 'mon/dca/4/fader']);
+  assert.match(r.verdict, /^Found 4 things/);
+});
+
+test('the scan says so when nothing is hidden, and reports a console that is off', () => {
+  const r = diagnose({ problem: 'scan' }, { foh: fakeConsole({ headamps: true }), mon: fakeConsole({ status: 'offline' }) });
+  assert.equal(r.steps.filter(s => s.status === 'problem').length, 0);
+  assert.equal(r.steps.find(s => s.title === 'Monitor X32 connected').status, 'unknown');
+});

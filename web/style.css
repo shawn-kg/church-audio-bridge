@@ -137,3 +137,13 @@ html { scroll-padding-bottom: 96px; }
 .fix-card { border-color: color-mix(in srgb, var(--bad) 45%, var(--edge)); }
 .fix-list { margin: 4px 0 12px; padding-left: 20px; display: grid; gap: 4px; }
 .fix-list.hand { color: var(--muted); }
+
+/* Heads-up banner: hidden mutes found by the scan */
+.alerts { display: flex; margin-inline: max(4vw, 16px) !important; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin: 14px 0 0; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--edge)); background: color-mix(in srgb, var(--warn) 10%, var(--surface)); border-radius: 12px; }
+.alerts b { color: var(--warn); }
+.alerts > div { flex: 1 1 260px; }
+.fix-pick { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.fix-pick input { margin-top: 4px; width: 18px; height: 18px; flex: none; }
+#ts-fixes { list-style: none; padding-left: 0; }
+.steps li.folded { display: block; }
+.steps li.folded summary { cursor: pointer; color: var(--muted); padding: 4px 0; }

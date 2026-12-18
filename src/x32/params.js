@@ -6,7 +6,7 @@ const three = n => String(n).padStart(3, '0');
 
 /**
  * Every setting the bridge keeps a live copy of.
- * kind: on | fader | send | sendOn | name | color | gain | phantom | toMain | dca
+ * kind: on | fader | send | sendOn | name | color | gain | phantom | toMain | dca | muteGrp | muteGroup | link
  * @param {{headamps?: boolean}} opts  headamps: read preamp gain and 48V (the FOH console owns the preamps)
  * @returns {Array<{path: string, type: 'i'|'f'|'s', kind: string}>}
  */
@@ -21,6 +21,7 @@ export function mirroredParams({ headamps = false } = {}) {
     add(`${p}/mix/fader`, 'f', 'fader');
     add(`${p}/mix/st`, 'i', 'toMain');
     add(`${p}/grp/dca`, 'i', 'dca');
+    add(`${p}/grp/mute`, 'i', 'muteGrp');
     for (let b = 1; b <= 16; b++) {
       add(`${p}/mix/${two(b)}/on`, 'i', 'sendOn');
       add(`${p}/mix/${two(b)}/level`, 'f', 'send');
@@ -31,6 +32,8 @@ export function mirroredParams({ headamps = false } = {}) {
     add(`${p}/config/name`, 's', 'name');
     add(`${p}/mix/on`, 'i', 'on');
     add(`${p}/mix/fader`, 'f', 'fader');
+    add(`${p}/grp/dca`, 'i', 'dca');
+    add(`${p}/grp/mute`, 'i', 'muteGrp');
   }
   for (let b = 1; b <= 16; b++) {
     const p = `/bus/${two(b)}`;
@@ -38,6 +41,8 @@ export function mirroredParams({ headamps = false } = {}) {
     add(`${p}/mix/on`, 'i', 'on');
     add(`${p}/mix/fader`, 'f', 'fader');
     add(`${p}/mix/st`, 'i', 'toMain');
+    add(`${p}/grp/dca`, 'i', 'dca');
+    add(`${p}/grp/mute`, 'i', 'muteGrp');
   }
   for (let m = 1; m <= 6; m++) {
     const p = `/mtx/${two(m)}`;
@@ -54,6 +59,8 @@ export function mirroredParams({ headamps = false } = {}) {
     add(`/dca/${d}/on`, 'i', 'on');
     add(`/dca/${d}/fader`, 'f', 'fader');
   }
+  // Mute groups: when one is on, every channel, aux in and bus assigned to it is muted.
+  for (let g = 1; g <= 6; g++) add(`/config/mute/${g}`, 'i', 'muteGroup');
   if (headamps) {
     for (let h = 0; h < 32; h++) {
       add(`/headamp/${three(h)}/gain`, 'f', 'gain');
@@ -85,6 +92,8 @@ const STRIP_WORD = { ch: 'Ch', auxin: 'Aux in', bus: 'Bus', mtx: 'Matrix', dca: 
 export function describe(path, lookup = () => undefined) {
   const link = path.match(/^\/config\/buslink\/(\d+)-(\d+)$/);
   if (link) return `Buses ${link[1]}–${link[2]} stereo link`;
+  const mg = path.match(/^\/config\/mute\/(\d)$/);
+  if (mg) return `Mute group ${mg[1]}`;
   const s = stripOf(path);
   if (!s) return path;
   let who;
@@ -105,6 +114,7 @@ export function describe(path, lookup = () => undefined) {
   }
   if (path.endsWith('/mix/st')) return `${who} to main L/R`;
   if (path.endsWith('/grp/dca')) return `${who} DCA assignment`;
+  if (path.endsWith('/grp/mute')) return `${who} mute group assignment`;
   if (path.endsWith('/config/name')) return `${who} name`;
   if (path.endsWith('/config/color')) return `${who} colour`;
   if (path.endsWith('/gain')) return `${who} preamp gain`;
@@ -118,6 +128,13 @@ export function describe(path, lookup = () => undefined) {
 export function dcaList(mask) {
   const out = [];
   for (let d = 0; d < 8; d++) if (mask & (1 << d)) out.push(d + 1);
+  return out;
+}
+
+/** Mute group numbers (1–6) in a mute group assignment bitmask. */
+export function muteGroupList(mask) {
+  const out = [];
+  for (let g = 0; g < 6; g++) if (mask & (1 << g)) out.push(g + 1);
   return out;
 }
 
@@ -137,6 +154,12 @@ export function formatValue(kind, value) {
       const list = dcaList(value);
       return list.length ? `DCA ${list.join(', ')}` : 'none';
     }
+    case 'muteGroup':
+      return value ? 'on (muting)' : 'off';
+    case 'muteGrp': {
+      const list = muteGroupList(value);
+      return list.length ? `mute group ${list.join(', ')}` : 'none';
+    }
     case 'fader':
     case 'send':
       return formatDb(faderToDb(value));
@@ -151,7 +174,7 @@ export function formatValue(kind, value) {
 export function categoryOf(kind) {
   if (kind === 'gain' || kind === 'phantom') return 'Preamp gain and 48V';
   if (kind === 'send' || kind === 'sendOn') return 'Sends (in-ears, wedges, P16s, effects)';
-  if (kind === 'on' || kind === 'toMain' || kind === 'dca' || kind === 'link') return 'Mutes and routing';
+  if (kind === 'on' || kind === 'toMain' || kind === 'dca' || kind === 'link' || kind === 'muteGroup' || kind === 'muteGrp') return 'Mutes and routing';
   if (kind === 'fader') return 'Faders';
   if (kind === 'name' || kind === 'color') return 'Names and colours';
   return 'Other';

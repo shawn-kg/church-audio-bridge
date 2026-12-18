@@ -149,6 +149,29 @@ test('over HTTP: an in-ear level lands on the console, and a small fix in servic
     assert.equal(foh.values.get('/main/st/mix/on'), 1);
     const again = await post('/api/plans', { troubleshoot: { problem: 'room' } });
     assert.equal(again.status, 409, 'nothing left to fix');
+
+    // The scan: a muted DCA in use and a mute group. Unticking one leaves it alone.
+    foh.set('/ch/13/grp/dca', 0b10);
+    foh.set('/dca/2/on', 0);
+    foh.set('/ch/20/grp/mute', 0b1);
+    foh.set('/config/mute/1', 1);
+    await until(() => clients.get('foh').get('/config/mute/1') === 1 && clients.get('foh').get('/dca/2/on') === 0);
+    const alerts = await fetch(base + '/api/alerts').then(r => r.json());
+    assert.deepEqual(alerts.alerts, ['FOH X32: DCA 2 is muted', 'FOH X32: Mute group 1 is on, muting Ch 20']);
+    plan = (await post('/api/plans', { troubleshoot: { problem: 'scan' }, only: ['foh|/dca/2/on', 'foh|/ch/01/mix/on'] })).body;
+    assert.deepEqual(plan.changes.map(c => c.path), ['/dca/2/on'], 'only ticked fixes, and only real ones');
+    assert.equal(plan.needsOverride, true, 'DCAs need the override PIN');
+    assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234', overridePin: '5678' })).status, 200);
+    assert.equal(foh.values.get('/dca/2/on'), 1);
+    assert.equal(foh.values.get('/config/mute/1'), 1, 'the unticked mute group is left on');
+    plan = (await post('/api/plans', { troubleshoot: { problem: 'scan' }, only: ['foh|/config/mute/1'] })).body;
+    assert.equal(plan.needsOverride, false, 'a mute group outside a service needs only the team PIN');
+    assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234' })).status, 200);
+    assert.equal(foh.values.get('/config/mute/1'), 0);
+
+    // DCAs are on the Levels page too.
+    const fohCh = await fetch(base + '/api/levels/foh-ch').then(r => r.json());
+    assert.equal(fohCh.strips.filter(s => /^\/dca\//.test(s.path)).length, 8);
   } finally {
     server.close();
     for (const c of clients.values()) c.stop();

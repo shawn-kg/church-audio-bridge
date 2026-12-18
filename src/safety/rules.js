@@ -19,6 +19,8 @@ const ALLOWED = [
   { re: /^\/bus\/(0[1-9]|1[0-6])\/mix\/on$/, type: 'i', kind: 'on', what: 'bus mute' },
   { re: /^\/bus\/(0[1-9]|1[0-6])\/mix\/fader$/, type: 'f', kind: 'fader', what: 'bus fader' },
   // 48V on the FOH X32's local inputs. Only Troubleshoot proposes it, for inputs listed as needing it.
+  // Mute groups: only Troubleshoot proposes these (turning one off unmutes everything in it).
+  { re: /^\/config\/mute\/[1-6]$/, type: 'i', kind: 'muteGroup', what: 'mute group' },
   { re: /^\/headamp\/0([0-2]\d|3[01])\/phantom$/, type: 'i', kind: 'phantom', what: '48V phantom power' },
   // These need the audio-team override PIN.
   { re: /^\/dca\/[1-8]\/(on|fader)$/, type: null, kind: 'dca', what: 'DCA', override: true },
