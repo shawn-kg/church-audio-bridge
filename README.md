@@ -2,7 +2,7 @@
 
 A small program for the church audio computer (the FOH Mac mini) that keeps a live copy of both Behringer X32 consoles and shows it on a web page. It logs every change, saves snapshots and writes a weekly summary of what changed.
 
-Phases 1–3 are built: live view, history, guided troubleshooting, and **setups by buttons**. The bridge only changes a console from the Start up and Levels tabs and from Troubleshoot fixes, after someone has checked the plan and entered the team PIN; everything else is read-only. The full plan is in [docs/design.md](docs/design.md). Phase 4 (asking in plain English) is being built in steps; 4.0, the groundwork with no AI in it yet, is done. See [docs/phase4.md](docs/phase4.md).
+Phases 1–3 are built: live view, history, guided troubleshooting, and **setups by buttons**. The bridge only changes a console from the Start up and Levels tabs and from Troubleshoot fixes, after someone has checked the plan and entered the team PIN; everything else is read-only. The full plan is in [docs/design.md](docs/design.md). Phase 4 (asking in plain English) is being built in steps. 4.0 (groundwork) and 4.1 (the tools the assistant will use, with no AI connected yet) are done. See [docs/phase4.md](docs/phase4.md).
 
 ## What it does
 
@@ -87,6 +87,7 @@ The addresses, meter format and value conversions (fader law, preamp gain) follo
 | `src/x32/discover.js` | Finds consoles on the network |
 | `src/x32/meters.js` | Meter banks and decoding |
 | `src/troubleshoot.js` | The guided troubleshooting flows |
+| `src/ai/tools.js` | Phase 4 tools for the assistant: reads, and `propose_changes`, which only builds a plan |
 | `src/diagnose/path.js` | The signal-path engine: one channel from input to mix, stage by stage |
 | `src/x32/patch.js` | Reading the patch: sources, blocks, user routing, AES50, preamps, outputs, send and output taps |
 | `sim/church.js` | The church's patch from the Sunday scenes, for the simulator and tests |

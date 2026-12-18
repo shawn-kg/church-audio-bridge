@@ -31,11 +31,36 @@ Phase 4 lets someone type what they want or what's wrong ("Blue can't hear herse
 | Step | What | State |
 | --- | --- | --- |
 | 4.0 | Groundwork, no AI. One PIN. The bridge mirrors the patch, sources, preamp mapping, gate/compressor, inserts, send taps and output patch (read-only). Per-console safety settings. The signal-path engine (`src/diagnose/path.js`), with Troubleshoot rebuilt on it | Done |
-| 4.1 | The tool layer. Read tools: console state, a channel, a mix, the patch, recent history, `diagnose_signal_path`. Write tools that return plans instead of writing | Next |
-| 4.2 | The fallback parser, and a diagnose form that uses the engine directly | |
+| 4.1 | The tool layer (`src/ai/tools.js`): read tools and `propose_changes`, which returns a plan instead of writing | Done |
+| 4.2 | The fallback parser, and a diagnose form that uses the engine directly | Next |
 | 4.3 | The LLM provider interface (Groq, Gemini) and the agent loop, with a step limit and a time limit | |
 | 4.4 | The Ask tab: question, answer, proposed plan with Apply | |
 | 4.5 | First check at church: compare the patch, gate and tap readings with the desks; a small asked-for change outside a service, then Undo | |
+
+## The tools (4.1)
+
+`src/ai/tools.js` has no AI provider in it. Each tool has a name, a description and a strict JSON schema: unknown fields are refused and numbers are range-checked. `runTool(name, input, ctx)` checks the input against the schema, then runs the tool on the bridge's live copy of the consoles.
+
+| Tool | Kind | What it returns |
+| --- | --- | --- |
+| `get_status` | Read | Both consoles connected and read, the lock, each console's safety limits |
+| `get_setup` | Read | The church's channels (and which need 48V), in-ears, wedges, matrices, P16s and the link between the consoles |
+| `get_channels` | Read | Per channel: source, the preamp feeding it (or "on the FOH X32" over AES50), gain, 48V, mute, fader, DCAs, mute groups, gate, compressor, insert |
+| `get_mix` | Read | One bus: every send (on, level, tap point), the master, its DCAs and mute groups, which outputs carry it, stereo pair |
+| `get_routing` | Read | Input blocks, user ins, AES50 A/B, what plays on each XLR output, what each P16 channel carries and its tap point |
+| `get_meters` | Read | Levels in dBFS (asks the console for meters for 30 seconds) |
+| `get_history` | Read | Recent changes, filtered by console or text |
+| `diagnose_signal_path` | Read | The engine's walk for one channel to main, a bus, a matrix or a P16 channel: steps and findings |
+| `troubleshoot` | Read | Any Troubleshoot check, including the P16 and hidden-mutes checks |
+| `propose_changes` | Propose | A plan built through the same rules as everything else. Its ID is returned for a person to apply |
+
+`propose_changes` takes changes as `{console, target, setting, bus?, value_db | change_db, reason}`:
+- targets: `ch/N`, `auxin/N`, `bus/N`, `dca/N`, `mtx/N`, `main`, `mute_group/N`;
+- settings: mute, unmute, fader, send on/off, send level.
+
+There is no way to say EQ, gain, 48V, routing or processing. A relative change is worked out from the current level and rounded to the console's steps. A send to the even bus of a stereo pair goes to the odd bus. The monitor X32's channel 7 (booth talkback) is refused. The safety rules now refuse it too, whoever asks. Changes that are already so are reported, not planned.
+
+For testing, the same tools are reachable at `GET /api/tools` and `POST /api/tools/<name>` `{pin, input}`. These need the team PIN and are limited to 60 calls a minute.
 
 ## The signal-path engine
 

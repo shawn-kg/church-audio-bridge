@@ -1,0 +1,502 @@
+// Phase 4.1: the tools the assistant can use. They don't depend on any one AI provider: each tool
+// has a name, a description and a strict JSON schema, and runTool() runs it.
+//
+// Read tools look at the bridge's live copy of the consoles (and the meters, while asked for).
+// None of them sends anything to a console except a meter request.
+//
+// One tool proposes: propose_changes turns the assistant's request into a plan through the same
+// rules, limits and lock as the rest of the bridge. It never writes: a person reviews the plan and
+// presses Apply with the team PIN. The assistant can only ask for mutes, faders, sends, DCAs,
+// main L/R, matrices and mute groups. EQ, preamp gain, 48V, routing, gates, compressors,
+// inserts, names and scenes can't even be expressed here.
+import { faderToDb, dbToFader, gainToDb, formatDb, quantize } from '../x32/law.js';
+import { describe, dcaList, muteGroupList, formatValue } from '../x32/params.js';
+import { channelInput, aes50Slot, physicalOut, IN_BLOCKS, OUT_BLOCKS, OUT_POS, TAPS, insertName, gateThrDb, dynThrDb, blockPlace, outSrcName } from '../x32/patch.js';
+import { walk, p16Source, isOnline, CONSOLE_LABEL } from '../diagnose/path.js';
+import { diagnose, PROBLEMS } from '../troubleshoot.js';
+import { CHANNELS, IN_EARS, WEDGES, MATRICES, P16S, AES50_LINK, P16_CONSOLE } from '../knowledge/setup.js';
+import { busLinks } from '../levels.js';
+
+const two = n => String(n).padStart(2, '0');
+const db = v => (typeof v === 'number' ? (faderToDb(v) === -Infinity ? null : Math.round(faderToDb(v) * 10) / 10) : null);
+const meterDb = v => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
+
+/* ---------- schemas ---------- */
+
+const CONSOLE = { type: 'string', enum: ['foh', 'mon'], description: 'foh = the FOH X32 (room, livestream); mon = the monitor X32 (in-ears, wedges, P16s)' };
+const CHANNEL = { type: 'integer', minimum: 1, maximum: 32 };
+const BUS = { type: 'integer', minimum: 1, maximum: 16 };
+const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+
+export const TOOLS = [
+  {
+    name: 'get_status',
+    kind: 'read',
+    description: 'Whether each console is connected, the live-service lock, and the safety limits for each console.',
+    input_schema: obj({})
+  },
+  {
+    name: 'get_setup',
+    kind: 'read',
+    description: "The church's setup: what is on each input channel, whose in-ear is which monitor bus, the wedges, matrices, P16s, and how the consoles are linked. Use it to turn names (\"Red\", \"keys\", \"Joji's in-ear\") into channels and buses.",
+    input_schema: obj({})
+  },
+  {
+    name: 'get_channels',
+    kind: 'read',
+    description: "Input channels on one console: name, where the signal comes from, mute, fader, preamp gain and 48V, DCAs, mute groups, gate, compressor and insert. Leave channels out for all 32.",
+    input_schema: obj({ console: CONSOLE, channels: { type: 'array', items: CHANNEL, maxItems: 32 } }, ['console'])
+  },
+  {
+    name: 'get_mix',
+    kind: 'read',
+    description: 'One bus (an in-ear, a wedge, a subgroup, a P16 mix): every channel send into it (on/off, level, where it is taken from), the bus master, its DCAs and mute groups, and which outputs carry it.',
+    input_schema: obj({ console: CONSOLE, bus: BUS }, ['console', 'bus'])
+  },
+  {
+    name: 'get_routing',
+    kind: 'read',
+    description: "A console's patch: which inputs feed channels 1-32, user ins, what it sends on AES50 A and B, what plays on each XLR output, and what each P16 channel carries. Read only: routing is never changed by the bridge.",
+    input_schema: obj({ console: CONSOLE }, ['console'])
+  },
+  {
+    name: 'get_meters',
+    kind: 'read',
+    description: 'Current levels in dBFS. Meters are only sent while asked for: the first call may return null; ask again a second later. Silence (below -60) may just mean nothing is playing.',
+    input_schema: obj({
+      console: CONSOLE,
+      channels: { type: 'array', items: CHANNEL, maxItems: 32 },
+      buses: { type: 'array', items: BUS, maxItems: 16 },
+      matrices: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 6 }, maxItems: 6 },
+      main: { type: 'boolean' }
+    }, ['console'])
+  },
+  {
+    name: 'get_history',
+    kind: 'read',
+    description: 'Recent changes on the consoles, newest first: who or what made them (the desk, the iPad, the Stream Deck, the bridge) and from and to.',
+    input_schema: obj({
+      limit: { type: 'integer', minimum: 1, maximum: 50 },
+      console: CONSOLE,
+      contains: { type: 'string', maxLength: 40, description: 'Only changes whose description contains this, e.g. "Ch 13" or "DCA"' }
+    })
+  },
+  {
+    name: 'diagnose_signal_path',
+    kind: 'read',
+    description: 'Follow one channel stage by stage to where it should be heard: patch, AES50 link, preamp, signal, gate, insert, mutes, fader, DCAs, mute groups, send, bus master, output. Returns each stage and the findings, with the console change that would fix it where there is one.',
+    input_schema: obj({
+      console: CONSOLE,
+      channel: CHANNEL,
+      destination: obj({
+        type: { type: 'string', enum: ['main', 'bus', 'matrix', 'p16'] },
+        number: { type: 'integer', minimum: 1, maximum: 16, description: 'The bus (1-16), matrix (1-6) or P16 channel (1-16)' }
+      }, ['type'])
+    }, ['console', 'channel', 'destination'])
+  },
+  {
+    name: 'troubleshoot',
+    kind: 'read',
+    description: "Run one of the guided troubleshooting checks, as on the Troubleshoot tab: scan (hidden mutes), channel, inear, room, stream, wedge or p16. Returns the steps, a verdict, console fixes and checks to do by hand.",
+    input_schema: obj({
+      problem: { type: 'string', enum: PROBLEMS.map(p => p.id) },
+      channel: CHANNEL,
+      person: { type: 'string', enum: Object.keys(IN_EARS) },
+      wedge: { type: 'string', enum: Object.keys(WEDGES) },
+      p16: { type: 'string', pattern: '^(all|player:[A-Za-z]+|slot:([1-9]|1[0-6]))$', description: `"all", "player:<${Object.keys(P16S).join('|')}>" or "slot:<1-16>"` }
+    }, ['problem'])
+  },
+  {
+    name: 'propose_changes',
+    kind: 'propose',
+    description: 'Propose console changes. This changes nothing: it builds a plan that a person reviews and applies with the team PIN, after the bridge checks it against the safety rules. Only mutes, faders, sends, DCAs, main L/R, matrices and mute groups. Give value_db (absolute) or change_db (relative) for levels.',
+    input_schema: obj({
+      title: { type: 'string', maxLength: 80, description: 'Short title for the plan, e.g. "Red\'s in-ear: more keys"' },
+      changes: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 40,
+        items: obj({
+          console: CONSOLE,
+          target: { type: 'string', pattern: '^(ch/([1-9]|[12]\\d|3[0-2])|auxin/[1-8]|bus/([1-9]|1[0-6])|dca/[1-8]|mtx/[1-6]|main|mute_group/[1-6])$', description: 'ch/13, auxin/5, bus/5, dca/2, mtx/3, main or mute_group/3' },
+          setting: { type: 'string', enum: ['mute', 'unmute', 'fader', 'send_on', 'send_off', 'send_level'], description: 'For a mute group, mute turns the group on and unmute turns it off. send_* need a channel target and bus.' },
+          bus: BUS,
+          value_db: { type: 'number', minimum: -90, maximum: 10 },
+          change_db: { type: 'number', minimum: -40, maximum: 10 },
+          reason: { type: 'string', maxLength: 160 }
+        }, ['console', 'target', 'setting', 'reason'])
+      }
+    }, ['title', 'changes'])
+  }
+];
+
+/* ---------- a small strict validator for these schemas ---------- */
+
+/** Check a value against one of the schemas above. Returns a list of problems (empty when valid). */
+export function validate(schema, v, where = 'input') {
+  const errs = [];
+  const t = schema.type;
+  if (t === 'object') {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return [`${where} must be an object`];
+    for (const k of schema.required || []) if (v[k] === undefined) errs.push(`${where}.${k} is required`);
+    for (const [k, x] of Object.entries(v)) {
+      if (!schema.properties[k]) { if (schema.additionalProperties === false) errs.push(`${where}.${k} is not allowed`); continue; }
+      errs.push(...validate(schema.properties[k], x, `${where}.${k}`));
+    }
+    return errs;
+  }
+  if (t === 'array') {
+    if (!Array.isArray(v)) return [`${where} must be a list`];
+    if (schema.minItems !== undefined && v.length < schema.minItems) errs.push(`${where} needs at least ${schema.minItems}`);
+    if (schema.maxItems !== undefined && v.length > schema.maxItems) errs.push(`${where} allows at most ${schema.maxItems}`);
+    v.forEach((x, i) => errs.push(...validate(schema.items, x, `${where}[${i}]`)));
+    return errs;
+  }
+  if (t === 'integer' && !Number.isInteger(v)) return [`${where} must be a whole number`];
+  if (t === 'number' && (typeof v !== 'number' || !Number.isFinite(v))) return [`${where} must be a number`];
+  if (t === 'string' && typeof v !== 'string') return [`${where} must be text`];
+  if (t === 'boolean' && typeof v !== 'boolean') return [`${where} must be true or false`];
+  if (schema.enum && !schema.enum.includes(v)) errs.push(`${where} must be one of ${schema.enum.join(', ')}`);
+  if (schema.minimum !== undefined && v < schema.minimum) errs.push(`${where} must be at least ${schema.minimum}`);
+  if (schema.maximum !== undefined && v > schema.maximum) errs.push(`${where} must be at most ${schema.maximum}`);
+  if (schema.maxLength !== undefined && v.length > schema.maxLength) errs.push(`${where} is too long`);
+  if (schema.pattern && !new RegExp(schema.pattern).test(v)) errs.push(`${where} doesn't look right (${schema.description || schema.pattern})`);
+  return errs;
+}
+
+/* ---------- read tools ---------- */
+
+function need(consoles, cid) {
+  const c = consoles[cid];
+  if (!isOnline(c)) throw new ToolError(`The ${CONSOLE_LABEL[cid]} isn't connected, so it can't be read.`);
+  return c;
+}
+
+export class ToolError extends Error {}
+
+function getStatus(_, ctx) {
+  const out = { consoles: {}, lock: ctx.lockState() };
+  for (const cid of ['foh', 'mon']) {
+    const c = ctx.consoles[cid];
+    out.consoles[cid] = { label: CONSOLE_LABEL[cid], connected: isOnline(c), fully_read: !!c?.synced, name: c?.info?.name || null, model: c?.info?.model || null, firmware: c?.info?.version || null };
+  }
+  out.limits = { foh: ctx.limitsOf('foh'), mon: ctx.limitsOf('mon') };
+  out.rules = 'Changes need a person to apply them with the team PIN. During the Sunday live-service lock (9 am-1 pm) they also need a tick confirming they were checked with whoever is at the desk.';
+  return out;
+}
+
+function getSetup() {
+  return {
+    channels: Object.entries(CHANNELS).map(([n, c]) => ({ channel: Number(n), name: c.name, needs_48v: !!c.phantom })),
+    in_ears: Object.entries(IN_EARS).map(([id, p]) => ({ id, person: p.label, mic_channel: p.channel, console: 'mon', bus: p.bus, output: p.output })),
+    wedges: Object.entries(WEDGES).map(([id, w]) => ({ id, label: w.label, console: 'mon', bus: w.bus })),
+    foh_matrices: { pa: MATRICES.pa, stream: MATRICES.stream, subs: MATRICES.subs },
+    p16s: { console: P16_CONSOLE, players: Object.entries(P16S).map(([id, p]) => ({ id, label: p.label, chained_from: p.chainedFrom || null })) },
+    link: `FOH sends its inputs to the monitor X32 on AES50 ${AES50_LINK.foh}; the monitor X32 takes them as user ins and sends its outputs back on AES50 ${AES50_LINK.mon}. Channel numbers match on both consoles. The monitor X32's channel 7 is the booth talkback and is never changed.`,
+    notes: 'DCAs and mute groups can silence channels while their own mute buttons look fine. Wireless 4 (channel 11) is out of action.'
+  };
+}
+
+function channelInfo(c, cid, ch) {
+  const p = `/ch/${two(ch)}`;
+  const inp = channelInput(c, ch);
+  const overLink = inp.via && inp.via.kind === AES50_LINK[cid];
+  const ha = !overLink && inp.headamp !== null && inp.headamp !== undefined ? inp.headamp : null;
+  const gain = ha !== null ? c.get(`/headamp/${String(ha).padStart(3, '0')}/gain`) : undefined;
+  const phantom = ha !== null ? c.get(`/headamp/${String(ha).padStart(3, '0')}/phantom`) : undefined;
+  const on = c.get(`${p}/mix/on`);
+  return {
+    channel: ch,
+    name: c.get(`${p}/config/name`) || null,
+    setup_name: CHANNELS[ch]?.name || null,
+    source: inp.known ? `${inp.source}${inp.place ? ` from ${inp.place}` : ''}${inp.via && inp.via.label !== `local input ${inp.input}` ? ` (${inp.via.label})` : ''}` : null,
+    preamp: overLink ? `on the ${CONSOLE_LABEL[cid === 'mon' ? 'foh' : 'mon']} (over AES50)` : ha,
+    gain_db: typeof gain === 'number' ? Math.round(gainToDb(gain) * 10) / 10 : null,
+    phantom_48v: phantom === undefined ? null : !!phantom,
+    muted: on === undefined ? null : !on,
+    fader_db: db(c.get(`${p}/mix/fader`)),
+    to_main: c.get(`${p}/mix/st`) === undefined ? null : !!c.get(`${p}/mix/st`),
+    dcas: dcaList(c.get(`${p}/grp/dca`) || 0),
+    mute_groups: muteGroupList(c.get(`${p}/grp/mute`) || 0),
+    gate: c.get(`${p}/gate/on`) === undefined ? null : { on: !!c.get(`${p}/gate/on`), threshold_db: c.get(`${p}/gate/thr`) === undefined ? null : Math.round(gateThrDb(c.get(`${p}/gate/thr`))) },
+    compressor: c.get(`${p}/dyn/on`) === undefined ? null : { on: !!c.get(`${p}/dyn/on`), threshold_db: c.get(`${p}/dyn/thr`) === undefined ? null : Math.round(dynThrDb(c.get(`${p}/dyn/thr`))) },
+    insert: c.get(`${p}/insert/on`) ? insertName(c.get(`${p}/insert/sel`)) : null
+  };
+}
+
+function getChannels({ console: cid, channels }, ctx) {
+  const c = need(ctx.consoles, cid);
+  const list = channels?.length ? [...new Set(channels)] : Array.from({ length: 32 }, (_, i) => i + 1);
+  return { console: cid, channels: list.map(ch => channelInfo(c, cid, ch)) };
+}
+
+function outputsCarrying(c, bus) {
+  const out = [];
+  for (const [kind, count, word] of [['main', 16, 'output'], ['aux', 6, 'aux out'], ['p16', 16, 'P16 channel']]) {
+    for (let n = 1; n <= count; n++) if (c.get(`/outputs/${kind}/${two(n)}/src`) === 3 + bus) out.push(`${word} ${n}`);
+  }
+  return out;
+}
+
+function getMix({ console: cid, bus }, ctx) {
+  const c = need(ctx.consoles, cid);
+  const links = busLinks(c);
+  const odd = bus % 2 === 0 && links.has(bus - 1) ? bus - 1 : bus;
+  const b = two(odd);
+  const known = cid === 'mon' ? [...Object.values(IN_EARS).filter(p => p.bus === bus).map(p => `${p.label}'s in-ear`), ...Object.values(WEDGES).filter(w => w.bus === bus).map(w => w.label)] : [];
+  const sends = [];
+  for (let ch = 1; ch <= 32; ch++) {
+    const p = `/ch/${two(ch)}/mix/${b}`;
+    const tapPath = `/ch/${two(ch)}/mix/${two(odd % 2 ? odd : odd - 1)}/type`;
+    const tap = c.get(tapPath);
+    sends.push({
+      channel: ch,
+      name: c.get(`/ch/${two(ch)}/config/name`) || CHANNELS[ch]?.name || null,
+      send_on: c.get(`${p}/on`) === undefined ? null : !!c.get(`${p}/on`),
+      level_db: db(c.get(`${p}/level`)),
+      taken: tap === undefined ? null : TAPS[tap] ?? String(tap),
+      channel_muted: c.get(`/ch/${two(ch)}/mix/on`) === 0
+    });
+  }
+  return {
+    console: cid,
+    bus: odd,
+    stereo_pair: links.has(odd) ? [odd, odd + 1] : null,
+    name: c.get(`/bus/${b}/config/name`) || null,
+    known_as: known,
+    master: { muted: c.get(`/bus/${b}/mix/on`) === undefined ? null : !c.get(`/bus/${b}/mix/on`), fader_db: db(c.get(`/bus/${b}/mix/fader`)) },
+    dcas: dcaList(c.get(`/bus/${b}/grp/dca`) || 0),
+    mute_groups: muteGroupList(c.get(`/bus/${b}/grp/mute`) || 0),
+    to_main: c.get(`/bus/${b}/mix/st`) === undefined ? null : !!c.get(`/bus/${b}/mix/st`),
+    outputs: outputsCarrying(c, odd),
+    sends,
+    note: 'level_db null means the send is all the way down (-∞).'
+  };
+}
+
+function getRouting({ console: cid }, ctx) {
+  const c = need(ctx.consoles, cid);
+  const inputs = ['1-8', '9-16', '17-24', '25-32'].map(k => {
+    const v = c.get(`/config/routing/IN/${k}`);
+    return { channels: k, block: v === undefined ? null : IN_BLOCKS[v], from: v === undefined ? null : blockPlace(IN_BLOCKS[v] || '') };
+  });
+  const userIns = [];
+  for (let i = 1; i <= 32; i++) {
+    const v = c.get(`/config/userrout/in/${two(i)}`);
+    if (v !== undefined) userIns.push({ user_in: i, source: formatValue('userIn', v) });
+  }
+  const aes50 = {};
+  for (const port of ['A', 'B']) {
+    aes50[port] = ['1-8', '9-16', '17-24', '25-32', '33-40', '41-48'].map(k => {
+      const v = c.get(`/config/routing/AES50${port}/${k}`);
+      return { slots: k, sends: v === undefined ? null : OUT_BLOCKS[v] };
+    });
+  }
+  const xlrOuts = [];
+  for (let n = 1; n <= 16; n++) {
+    const po = physicalOut(c, n);
+    const src = c.get(`/outputs/main/${two(n)}/src`);
+    xlrOuts.push({ output: n, plays: po ? po.label : null, console_output_source: src === undefined ? null : outSrcName(src) });
+  }
+  const p16 = [];
+  for (let n = 1; n <= 16; n++) {
+    const s = p16Source(c, n);
+    const pos = c.get(`/outputs/p16/${two(n)}/pos`);
+    p16.push({ p16_channel: n, carries: s ? s.label : null, taken: pos === undefined ? null : OUT_POS[pos] });
+  }
+  const other = cid === 'mon' ? 'foh' : 'mon';
+  const link = isOnline(ctx.consoles[other])
+    ? `Slot 1 of AES50 ${AES50_LINK[other]} from the ${CONSOLE_LABEL[other]} carries ${aes50Slot(ctx.consoles[other], AES50_LINK[other], 1)?.label ?? 'unknown'}.`
+    : null;
+  return { console: cid, inputs, user_ins: userIns, aes50, xlr_outputs: xlrOuts, p16, link, note: 'The bridge never changes routing; changes to it are made at the desk.' };
+}
+
+function getMeters({ console: cid, channels = [], buses = [], matrices = [], main = false }, ctx) {
+  const c = need(ctx.consoles, cid);
+  c.watchMeters?.(30000);
+  const out = { console: cid, channels: {}, buses: {}, matrices: {} };
+  for (const ch of channels) out.channels[ch] = meterDb(c.channelLevelDb(ch));
+  for (const b of buses) out.buses[b] = meterDb(c.busLevelDb(b));
+  for (const m of matrices) out.matrices[m] = meterDb(c.matrixLevelDb(m));
+  if (main) out.main = meterDb(c.mainLevelDb());
+  const values = [...Object.values(out.channels), ...Object.values(out.buses), ...Object.values(out.matrices), ...(main ? [out.main] : [])];
+  if (values.length && values.every(v => v === null)) out.note = 'Meters are starting; ask again in a second.';
+  return out;
+}
+
+function getHistory({ limit = 20, console: cid, contains }, ctx) {
+  let list = ctx.history ? ctx.history.recent(500) : [];
+  if (cid) list = list.filter(x => x.console === cid);
+  if (contains) list = list.filter(x => String(x.what || '').toLowerCase().includes(contains.toLowerCase()));
+  return { changes: list.slice(0, limit).map(x => ({ time: x.time, console: x.console, what: x.what, from: x.from, to: x.to, by: x.source || null })) };
+}
+
+function diagnoseTool({ console: cid, channel, destination }, ctx) {
+  const t = destination.type;
+  const n = destination.number;
+  if (t !== 'main' && !n) throw new ToolError('destination.number is needed for a bus, matrix or P16 channel.');
+  if (t === 'matrix' && n > 6) throw new ToolError('Matrices are 1 to 6.');
+  const dest = t === 'main' ? 'main' : t === 'bus' ? { bus: n } : t === 'matrix' ? { mtx: n } : { p16: n };
+  const r = walk(ctx.consoles, { console: cid, channel, dest, lastLevel: ctx.lastLevel });
+  return {
+    reached_the_end: !r.stopped,
+    steps: r.steps.map(s => ({ stage: s.stage, title: s.title, status: s.status, detail: s.detail })),
+    findings: r.findings
+  };
+}
+
+function troubleshootTool(q, ctx) {
+  const r = diagnose(q, ctx.consoles, { lastLevel: ctx.lastLevel });
+  return {
+    title: r.title,
+    verdict: r.verdict,
+    steps: r.steps.map(s => ({ title: s.title, status: s.status, detail: s.detail, ...(s.fix ? { fix: s.fix } : {}) })),
+    console_fixes: r.fixes,
+    by_hand: r.byHand
+  };
+}
+
+/* ---------- propose ---------- */
+
+/**
+ * Turn one requested change into a console path and value.
+ * @returns {{change?: object, refused?: {what: string, reason: string}}}
+ */
+export function resolveChange(rq, consoles) {
+  const c = consoles[rq.console];
+  const [kind, num] = rq.target.split('/');
+  const n = Number(num);
+  const label = `${CONSOLE_LABEL[rq.console]}: ${rq.target}${rq.bus ? ` → bus ${rq.bus}` : ''}`;
+  const no = reason => ({ refused: { what: label, reason } });
+  if (!isOnline(c)) return no(`The ${CONSOLE_LABEL[rq.console]} isn't connected.`);
+  const sendSetting = rq.setting.startsWith('send_');
+  if (sendSetting && kind !== 'ch') return no('Sends can only be set from a channel (target ch/N).');
+  if (sendSetting && !rq.bus) return no('A send needs the bus it goes to.');
+  if (!sendSetting && rq.bus) return no('bus is only for send settings.');
+  if (kind === 'mute_group' && !['mute', 'unmute'].includes(rq.setting)) return no('A mute group can only be turned on (mute) or off (unmute).');
+  if (kind === 'ch' && rq.console === 'mon' && n === 7) return no("The monitor X32's channel 7 is the booth talkback; the bridge never changes it.");
+
+  let bus = rq.bus;
+  let note = '';
+  if (sendSetting) {
+    const links = busLinks(c);
+    if (bus % 2 === 0 && links.has(bus - 1)) { bus -= 1; note = ` (buses ${bus}-${bus + 1} are a stereo pair; the odd bus drives both)`; }
+  }
+  const base = { ch: `/ch/${two(n)}/mix`, auxin: `/auxin/${two(n)}/mix`, bus: `/bus/${two(n)}/mix`, mtx: `/mtx/${two(n)}/mix`, dca: `/dca/${n}`, main: '/main/st/mix' }[kind];
+  let path;
+  let value;
+  if (kind === 'mute_group') {
+    path = `/config/mute/${n}`;
+    value = rq.setting === 'mute' ? 1 : 0;
+  } else if (rq.setting === 'mute' || rq.setting === 'unmute') {
+    path = `${base}/on`;
+    value = rq.setting === 'mute' ? 0 : 1;
+  } else if (rq.setting === 'send_on' || rq.setting === 'send_off') {
+    path = `${base}/${two(bus)}/on`;
+    value = rq.setting === 'send_on' ? 1 : 0;
+  } else {
+    path = rq.setting === 'fader' ? `${base}/fader` : `${base}/${two(bus)}/level`;
+    if ((rq.value_db === undefined) === (rq.change_db === undefined)) return no('Give either value_db or change_db for a level.');
+    const cur = c.get(path);
+    let target;
+    if (rq.value_db !== undefined) target = rq.value_db;
+    else {
+      if (cur === undefined) return no('Its current level is not known yet, so a relative change can\'t be worked out.');
+      const curDb = faderToDb(cur);
+      if (curDb === -Infinity || curDb < -89) return no('It is all the way down, so give the level to set (value_db) rather than a change.');
+      target = curDb + rq.change_db;
+    }
+    value = quantize(path, target <= -90 ? 0 : dbToFader(target));
+  }
+  const cur = c.get(path);
+  const from = cur === undefined ? '?' : path.endsWith('/on') || path.startsWith('/config/mute/') ? formatOn(path, cur) : formatDb(faderToDb(cur));
+  const to = path.endsWith('/on') || path.startsWith('/config/mute/') ? formatOn(path, value) : formatDb(faderToDb(value));
+  if (cur !== undefined && Math.abs(cur - value) < 1e-9) return { same: { what: describe(path, p => c.get(p)), reason: `already ${to}` } };
+  return {
+    change: {
+      console: rq.console,
+      path,
+      value,
+      what: `${CONSOLE_LABEL[rq.console]}: ${describe(path, p => c.get(p))}, ${from} → ${to}${note}`,
+      reason: `Asked for: ${rq.reason}`
+    }
+  };
+}
+
+function formatOn(path, v) {
+  if (path.startsWith('/config/mute/')) return v ? 'on (muting)' : 'off';
+  if (/\/mix\/\d\d\/on$/.test(path)) return v ? 'send on' : 'send off';
+  return v ? 'on' : 'muted';
+}
+
+function proposeChanges({ title, changes }, ctx) {
+  const out = [];
+  const refused = [];
+  const same = [];
+  const seen = new Set();
+  for (const rq of changes) {
+    const r = resolveChange(rq, ctx.consoles);
+    if (r.refused) refused.push(r.refused);
+    else if (r.same) same.push(r.same);
+    else {
+      const key = `${r.change.console}|${r.change.path}`;
+      if (seen.has(key)) { refused.push({ what: r.change.what, reason: 'The same setting is asked for twice; only the first is kept.' }); continue; }
+      seen.add(key);
+      out.push(r.change);
+    }
+  }
+  if (!out.length) return { plan: null, refused, already_so: same, note: 'Nothing to propose.' };
+  const plan = ctx.propose({ title: `Ask: ${title}`, changes: out, refused });
+  return {
+    plan_id: plan.id,
+    changes: plan.changes.map(c => c.what),
+    refused: plan.refused,
+    already_so: same,
+    needs_tick: plan.confirmLive,
+    note: 'Nothing has changed yet. A person must review this plan and press Apply with the team PIN.'
+  };
+}
+
+/* ---------- run ---------- */
+
+const RUN = {
+  get_status: getStatus,
+  get_setup: getSetup,
+  get_channels: getChannels,
+  get_mix: getMix,
+  get_routing: getRouting,
+  get_meters: getMeters,
+  get_history: getHistory,
+  diagnose_signal_path: diagnoseTool,
+  troubleshoot: troubleshootTool,
+  propose_changes: proposeChanges
+};
+
+/**
+ * Run one tool.
+ * @param {string} name
+ * @param {object} input
+ * @param {object} ctx
+ * @param {{foh: object, mon: object}} ctx.consoles
+ * @param {() => {on: boolean, why: string}} ctx.lockState
+ * @param {(cid: string) => object} ctx.limitsOf
+ * @param {object} [ctx.history]
+ * @param {Function} [ctx.lastLevel]
+ * @param {(setup: {title: string, changes: Array, refused: Array}) => object} ctx.propose  builds a plan through the rules
+ * @returns {{ok: true, result: object} | {ok: false, error: string}}
+ */
+export function runTool(name, input, ctx) {
+  const tool = TOOLS.find(t => t.name === name);
+  if (!tool) return { ok: false, error: `There is no tool called ${name}.` };
+  const errs = validate(tool.input_schema, input ?? {});
+  if (errs.length) return { ok: false, error: errs.join('; ') };
+  try {
+    return { ok: true, result: RUN[name](input ?? {}, ctx) };
+  } catch (e) {
+    if (e instanceof ToolError) return { ok: false, error: e.message };
+    throw e;
+  }
+}
+
+/** The tool list as an AI provider wants it (name, description, input schema). */
+export const toolSpecs = () => TOOLS.map(({ name, description, input_schema }) => ({ name, description, input_schema }));

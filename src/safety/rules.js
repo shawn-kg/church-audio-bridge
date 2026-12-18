@@ -48,6 +48,8 @@ const ALLOWED = [
 export function check(change, { current, serviceLock = false, limits, phantomChannels } = {}) {
   if (change.console !== 'foh' && change.console !== 'mon') return { ok: false, reason: 'Unknown console.' };
   const lim = limits || limitsFor(undefined, change.console);
+  // The monitor X32's channel 7 is the booth talkback: nothing in the bridge changes it.
+  if (change.console === 'mon' && /^\/ch\/07\//.test(change.path)) return { ok: false, reason: "The monitor X32's channel 7 is the booth talkback; the bridge never changes it." };
   const rule = ALLOWED.find(r => r.re.test(change.path));
   if (!rule) return { ok: false, reason: `${change.path} isn't on the list of settings the bridge may change.` };
   const type = rule.type || (change.path.endsWith('/on') ? 'i' : 'f');

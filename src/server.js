@@ -11,6 +11,7 @@ import { discover } from './x32/discover.js';
 import { parseHost } from './x32/client.js';
 import { channelInput, channelsOnHeadamp } from './x32/patch.js';
 import { diagnose, PROBLEMS, p16Choices } from './troubleshoot.js';
+import { runTool, toolSpecs } from './ai/tools.js';
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { GROUPS, buildSetup } from './setups.js';
 import { listMixes, strips, buildLevels } from './levels.js';
@@ -117,6 +118,42 @@ export function createServer(ctx) {
     limitsOf: cid => limitsFor(ctx.config, cid),
     phantomChannelsOf: (cid, headamp) => (consoles[cid] ? channelsOnHeadamp(consoles[cid], headamp) : [])
   });
+
+  /**
+   * Check a set of proposed changes against the rules and keep it as a plan for 15 minutes.
+   * Start up, Levels, Troubleshoot and the assistant's propose_changes all come through here.
+   */
+  function makePlan(setup, consoles) {
+    const checked = checkPlan(setup.changes, (cid, p) => consoles[cid]?.get(p), { serviceLock: lockState().on, ...safetyOpts(consoles) });
+    checked.refused.unshift(...(setup.refused || []));
+    const id = crypto.randomBytes(6).toString('hex');
+    plans.set(id, { id, title: setup.title, changes: checked.allowed, createdAt: Date.now() });
+    for (const [k, v] of plans) if (Date.now() - v.createdAt > 15 * 60000) plans.delete(k);
+    const gate = serviceGate(checked, lockState().on);
+    return { id, title: setup.title, steps: setup.steps || [], changes: checked.allowed, refused: checked.refused, confirmLive: gate.confirm, confirmText: gate.confirmText };
+  }
+
+  /** What the assistant's tools run with: the live consoles, the lock, limits, history, and makePlan. */
+  const toolCtx = () => {
+    const consoles = { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') };
+    return {
+      consoles,
+      lockState,
+      limitsOf: cid => limitsFor(ctx.config, cid),
+      history: ctx.history,
+      lastLevel: troubleOpts.lastLevel,
+      propose: setup => makePlan(setup, consoles)
+    };
+  };
+  // At most 60 tool calls a minute: the Ask box will sit behind this too.
+  let toolCalls = [];
+  const toolLimiter = () => {
+    const now = Date.now();
+    toolCalls = toolCalls.filter(t => now - t < 60000);
+    if (toolCalls.length >= 60) return false;
+    toolCalls.push(now);
+    return true;
+  };
 
   // The live-service lock: on automatically on Sundays from 9 am to 1 pm (Mac mini time),
   // or turned on or off by hand for the rest of the day.
@@ -326,13 +363,20 @@ export function createServer(ctx) {
           };
         } else if (Array.isArray(body.levels)) setup = { steps: [], ...buildLevels(body.levels, consoles) };
         else setup = { refused: [], ...buildSetup({ groups: body.groups || [], service: body.service, waves: !!body.waves }, consoles) };
-        const checked = checkPlan(setup.changes, (cid, p) => consoles[cid].get(p), { serviceLock: lockState().on, ...safetyOpts(consoles) });
-        checked.refused.unshift(...setup.refused);
-        const id = crypto.randomBytes(6).toString('hex');
-        plans.set(id, { id, title: setup.title, changes: checked.allowed, createdAt: Date.now() });
-        for (const [k, v] of plans) if (Date.now() - v.createdAt > 15 * 60000) plans.delete(k);
-        const gate = serviceGate(checked, lockState().on);
-        return send(res, 200, { id, title: setup.title, steps: setup.steps, changes: checked.allowed, refused: checked.refused, confirmLive: gate.confirm, confirmText: gate.confirmText });
+        return send(res, 200, makePlan(setup, consoles));
+      }
+
+      /* ---------- phase 4: the assistant's tools ---------- */
+
+      if (route === 'GET /api/tools') return send(res, 200, { tools: toolSpecs() });
+
+      m = url.pathname.match(/^\/api\/tools\/([a-z_]+)$/);
+      if (req.method === 'POST' && m) {
+        const body = await readJson(req);
+        if (!checkPin(body.pin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong team PIN' });
+        if (!toolLimiter()) return send(res, 429, { error: 'Too many requests; wait a minute.' });
+        const r = runTool(m[1], body.input || {}, toolCtx());
+        return send(res, r.ok ? 200 : 400, r.ok ? r.result : { error: r.error });
       }
 
       m = url.pathname.match(/^\/api\/plans\/([a-f0-9]+)\/apply$/);
