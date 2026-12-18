@@ -81,8 +81,7 @@
       <div id="plan-refused"></div>
       <form id="apply-form" class="form">
         <label>Team PIN <input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label>
-        <label id="confirm-row" class="waves-pick" hidden><input type="checkbox" name="confirmLive"> <span id="confirm-text">The service is on: I've checked this small fix with whoever is at the desk</span></label>
-        <label id="override-row" hidden>Audio-team override PIN <input name="overridePin" type="password" inputmode="numeric" autocomplete="off"></label>
+        <label id="confirm-row" class="waves-pick" hidden><input type="checkbox" name="confirmLive"> <span id="confirm-text">The service is on: I've checked these changes with whoever is at the desk</span></label>
         <button class="btn primary" type="submit">Apply these changes</button>
         <p id="apply-msg" class="msg" role="status"></p>
       </form>
@@ -104,7 +103,7 @@
     <p id="levels-lock" class="lock"></p>
     <div class="card">
       <h2>Levels</h2>
-      <p class="note">Set up any channel or mix on either board: levels, mutes and send on/off. For setting up and fixes between songs, not live mixing: changes wait here until you review them and enter the team PIN. Faders stop at +5 dB (Main L/R at 0 dB, with the override PIN), and a level can't go up more than 10 dB at once. Gain, 48V, routing and EQ stay on the desk.</p>
+      <p class="note">Set up any channel or mix on either board: levels, mutes and send on/off. For setting up and fixes between songs, not live mixing: changes wait here until you review them and enter the team PIN. Faders stop at +5 dB (Main L/R at 0 dB), and a level can't go up more than 10 dB at once. Gain, 48V, routing and EQ stay on the desk.</p>
       <label class="mix-pick">Mix <select id="mix"></select></label>
       <p id="levels-msg" class="msg" role="status"></p>
       <div id="strips" class="strips"></div>
@@ -172,9 +171,8 @@
         <label>FOH X32 address <input name="foh" placeholder="for example 192.168.1.20" autocomplete="off"></label>
         <label>Monitor X32 address <input name="mon" placeholder="for example 192.168.0.30" autocomplete="off"></label>
         <h3>PINs</h3>
-        <p class="note">The team PIN applies every change, including DCAs, main L/R and matrices, and protects these settings. The override PIN is only needed on Sunday mornings during the live-service lock, for more than a small fix and to undo. 4 to 8 digits. Leave blank to keep the current PIN.</p>
+        <p class="note">The team PIN applies every change, including DCAs, main L/R and matrices, and protects these settings. During the Sunday live-service lock (9 am to 1 pm) every change also needs a tick to confirm it was checked with whoever is at the desk. 4 to 8 digits. Leave blank to keep the current PIN.</p>
         <label>New team PIN <input name="team" inputmode="numeric" type="password" autocomplete="new-password"></label>
-        <label>New override PIN <input name="override" inputmode="numeric" type="password" autocomplete="new-password"></label>
         <label id="current-pin-row" hidden>Current team PIN (to save changes) <input name="currentPin" inputmode="numeric" type="password" autocomplete="current-password"></label>
         <h3>Safety</h3>
         <p class="note">These can only make the bridge more careful than its built-in limits. Leave a box empty to use the built-in limit.</p>

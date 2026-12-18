@@ -69,24 +69,19 @@ export function channelRows(client) {
   return rows;
 }
 
-/** During the live-service lock, a small fix (up to this many mutes, faders or sends) needs the team PIN and a confirmation. */
-const SMALL_FIX_MAX = 3;
-
 /**
- * What a checked plan needs before it can be applied, beyond the team PIN.
- *   override: the audio-team override PIN (only during the live-service lock, for more than a small fix)
- *   confirm:  the "I've checked this" tick box (a small fix during the lock, or a kind of change
- *             the safety settings always want a second look at)
- * @returns {{override: boolean, confirm: boolean, confirmText: string}}
+ * What a checked plan needs before it can be applied, beyond the team PIN: the "I've checked
+ * this" tick box, during the live-service lock or for a kind of change the safety settings
+ * always want a second look at.
+ * @returns {{confirm: boolean, confirmText: string}}
  */
 export function serviceGate(checked, lock) {
-  const small = !checked.needsOverride && checked.allowed.length <= SMALL_FIX_MAX;
-  const override = !!lock && !small;
-  const confirm = (!!lock && small) || !!checked.needsConfirm;
-  const confirmText = lock && small
-    ? "The service is on: I've checked this small fix with whoever is at the desk"
+  const n = checked.allowed.length;
+  const confirm = !!lock || !!checked.needsConfirm;
+  const confirmText = lock
+    ? `The service is on: I've checked ${n === 1 ? 'this change' : `these ${n} changes`} with whoever is at the desk`
     : "I've checked these changes (the safety settings ask for a second look at some of them)";
-  return { override, confirm, confirmText };
+  return { confirm, confirmText };
 }
 
 function consoleStatus(c) {
@@ -129,7 +124,7 @@ export function createServer(ctx) {
   const endOfToday = () => { const d = new Date(); d.setHours(23, 59, 59, 999); return d.getTime(); };
   const lockState = () => {
     const now = ctx.now ? ctx.now() : new Date();
-    if (lockManual && Date.now() < lockManual.until) return { on: lockManual.on, why: lockManual.on ? 'Turned on by hand' : 'Turned off with the override PIN' };
+    if (lockManual && Date.now() < lockManual.until) return { on: lockManual.on, why: lockManual.on ? 'Turned on by hand' : 'Turned off by hand' };
     const auto = now.getDay() === 0 && now.getHours() >= 9 && now.getHours() < 13;
     return { on: auto, why: auto ? 'Sunday service hours (9 am to 1 pm)' : 'Outside service hours' };
   };
@@ -232,7 +227,6 @@ export function createServer(ctx) {
         return send(res, 200, {
           needsSetup: needsSetup(ctx.config),
           hasTeamPin: !!ctx.config.pins.team,
-          hasOverridePin: !!ctx.config.pins.override,
           consoles: ctx.config.consoles,
           companion: ctx.config.companion,
           safety: { foh: limitsFor(ctx.config, 'foh'), mon: limitsFor(ctx.config, 'mon') },
@@ -262,7 +256,7 @@ export function createServer(ctx) {
           }
         }
         if (body.safety) ctx.config.safety = cleanSafety(body.safety);
-        for (const which of ['team', 'override']) {
+        for (const which of ['team']) {
           const pin = body.pins?.[which];
           if (pin) {
             if (!/^\d{4,8}$/.test(String(pin))) return send(res, 400, { error: 'PINs are 4 to 8 digits' });
@@ -337,7 +331,7 @@ export function createServer(ctx) {
         plans.set(id, { id, title: setup.title, changes: checked.allowed, createdAt: Date.now() });
         for (const [k, v] of plans) if (Date.now() - v.createdAt > 15 * 60000) plans.delete(k);
         const gate = serviceGate(checked, lockState().on);
-        return send(res, 200, { id, title: setup.title, steps: setup.steps, changes: checked.allowed, refused: checked.refused, needsOverride: gate.override, confirmLive: gate.confirm, confirmText: gate.confirmText });
+        return send(res, 200, { id, title: setup.title, steps: setup.steps, changes: checked.allowed, refused: checked.refused, confirmLive: gate.confirm, confirmText: gate.confirmText });
       }
 
       m = url.pathname.match(/^\/api\/plans\/([a-f0-9]+)\/apply$/);
@@ -352,14 +346,10 @@ export function createServer(ctx) {
         const fresh = plan.changes.filter(c => consoles[c.console]?.get(c.path) !== c.value);
         const checked = checkPlan(fresh, (cid, p) => consoles[cid]?.get(p), { serviceLock: lock, ...safetyOpts(consoles) });
         const gate = serviceGate(checked, lock);
-        const override = gate.override;
-        if (override && !checkPin(body.overridePin, ctx.config.pins.override)) {
-          return send(res, 403, { error: 'The live-service lock is on and this is more than a small fix: the override PIN is needed.' });
-        }
-        if (gate.confirm && body.confirmLive !== true) return send(res, 403, { error: lock ? 'The service is on: tick the box to confirm this small fix.' : 'Tick the box to confirm you have checked these changes.' });
+        if (gate.confirm && body.confirmLive !== true) return send(res, 403, { error: lock ? 'The service is on: tick the box to confirm you checked with whoever is at the desk.' : 'Tick the box to confirm you have checked these changes.' });
         if (checked.refused.length) return send(res, 409, { error: 'Something changed on the console since the plan was built. Build it again.', refused: checked.refused });
         plans.delete(plan.id);
-        const result = await ctx.applier.apply(checked.allowed, { title: plan.title, by: override ? 'team PIN + override PIN' : 'team PIN' });
+        const result = await ctx.applier.apply(checked.allowed, { title: plan.title, by: 'team PIN' });
         return send(res, 200, result);
       }
 
@@ -369,16 +359,15 @@ export function createServer(ctx) {
       if (req.method === 'POST' && m) {
         const body = await readJson(req);
         if (!checkPin(body.pin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong team PIN' });
-        if (lockState().on && !checkPin(body.overridePin, ctx.config.pins.override)) return send(res, 403, { error: 'The live-service lock is on: the override PIN is needed to undo.' });
+        if (lockState().on && body.confirmLive !== true) return send(res, 403, { error: 'The service is on: confirm you checked with whoever is at the desk before undoing.' });
         return send(res, 200, await ctx.applier.undo(m[1], 'team PIN'));
       }
 
       if (route === 'GET /api/lock') return send(res, 200, lockState());
       if (route === 'POST /api/lock') {
         const body = await readJson(req);
-        // Turning the lock on needs the team PIN; turning it off needs the override PIN.
-        const pinOk = body.on ? checkPin(body.pin, ctx.config.pins.team) : checkPin(body.overridePin, ctx.config.pins.override);
-        if (!pinOk) return send(res, 403, { error: body.on ? 'Wrong team PIN' : 'Wrong override PIN' });
+        // Turning the lock on or off for the rest of the day needs the team PIN.
+        if (!checkPin(body.pin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong team PIN' });
         lockManual = { on: !!body.on, until: endOfToday() };
         return send(res, 200, lockState());
       }

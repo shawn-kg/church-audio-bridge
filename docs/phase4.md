@@ -16,7 +16,7 @@ Phase 4 lets someone type what they want or what's wrong ("Blue can't hear herse
   - names and scenes
 
   It can explain these and say what to do at the desk.
-- **One PIN.** The team PIN applies every change, including DCAs, main L/R and matrices. The override PIN is now only for the Sunday live-service lock (9 am–1 pm): there, more than 3 changes or any change that isn't a mute, fader or send needs it, and so does Undo. This can be dropped too, so the lock only asks for the tick box.
+- **One PIN.** The team PIN applies every change, including DCAs, main L/R and matrices. There is no override PIN. During the Sunday live-service lock (9 am–1 pm) every change and every undo also needs a tick confirming it was checked with whoever is at the desk.
 - **The per-console safety settings can only make it stricter.** The built-in ceilings stay in the code: faders and sends +5 dB, main and matrices 0 dB, a raise of no more than 10 dB at once. The Settings page can lower these, lock 48V on chosen channels, and ask for the tick box on chosen kinds of change.
 - **No DL16 on Sundays.** FOH channels 1–32 come from the main snake into the console's own inputs; the monitor X32 gets them from FOH over AES50. The bridge reads the patch rather than assuming it, so 48V and gain follow whichever preamp feeds a channel.
 - **Light on the Mac mini.**

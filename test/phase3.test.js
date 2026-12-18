@@ -33,15 +33,12 @@ test('rules: allowed settings pass, everything else is refused', () => {
   assert.match(check({ console: 'foh', path: '/ch/13/mix/on', value: 2 }).reason, /0 or 1/);
   const main = check({ console: 'foh', path: '/main/st/mix/on', value: 0 });
   assert.equal(main.ok, true);
-  assert.equal(main.needsOverride, false, 'one PIN: main L/R needs only the team PIN outside a service');
-  assert.equal(check({ console: 'foh', path: '/main/st/mix/on', value: 0 }, { serviceLock: true }).needsOverride, true, 'but not as a small fix in service');
-  assert.equal(check({ console: 'foh', path: '/ch/01/mix/on', value: 1 }, { serviceLock: true }).needsOverride, false, 'a mute is a small change, even in service');
+  assert.equal('needsOverride' in main, false, 'one PIN: no override');
   const plan = checkPlan([{ console: 'foh', path: '/ch/01/mix/on', value: 1 }, { console: 'foh', path: '/headamp/012/gain', value: 0.6 }], () => undefined);
   assert.equal(plan.allowed.length, 1);
   assert.equal(plan.refused.length, 1);
-  // 48V (proposed only by Troubleshoot) is fine outside a service, needs the override PIN during one.
-  assert.equal(check({ console: 'foh', path: '/headamp/000/phantom', value: 1 }).needsOverride, false);
-  assert.equal(check({ console: 'foh', path: '/headamp/000/phantom', value: 1 }, { serviceLock: true }).needsOverride, true);
+  // 48V is proposed only by Troubleshoot.
+  assert.equal(check({ console: 'foh', path: '/headamp/000/phantom', value: 1 }).ok, true);
   assert.equal(check({ console: 'foh', path: '/headamp/040/phantom', value: 1 }).ok, true, 'a stage box preamp (AES50 A)');
   assert.match(check({ console: 'foh', path: '/headamp/128/phantom', value: 1 }).reason, /isn't on the list/);
   // Bringing a silent fader back isn't a "raise", so the 10 dB limit doesn't apply.
@@ -113,7 +110,7 @@ test('over HTTP: a plan needs the team PIN, and the override PIN when the servic
   const config = {
     port: 0,
     consoles: { foh: { label: 'FOH X32', host: 'x' }, mon: { label: 'Monitor X32', host: 'y' } },
-    pins: { team: hashPin('1234'), override: hashPin('5678') },
+    pins: { team: hashPin('1234') },
     companion: { url: 'http://127.0.0.1:1', buttons: { loadSunday: '', englishEars: '', malayalamEars: '', waves: '' } }
   };
   const server = createServer({
@@ -127,7 +124,7 @@ test('over HTTP: a plan needs the team PIN, and the override PIN when the servic
     await until(() => [...clients.values()].every(c => c.synced));
     let plan = (await post('/api/plans', { groups: ['pastor'], service: 'English' })).body;
     assert.ok(plan.changes.length > 0);
-    assert.equal(plan.needsOverride, false);
+    assert.equal(plan.confirmLive, false);
     assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '0000' })).status, 403);
     const ok = await post(`/api/plans/${plan.id}/apply`, { pin: '1234' });
     assert.equal(ok.status, 200);
@@ -136,14 +133,14 @@ test('over HTTP: a plan needs the team PIN, and the override PIN when the servic
     assert.equal(foh.values.get('/ch/08/mix/on'), 1, 'pastor mic stays on');
     assert.equal(mon.values.get('/ch/07/mix/on'), 1, 'booth talkback untouched');
 
-    // Sunday morning: the lock is on, so the override PIN is needed too.
+    // Sunday morning: the lock is on, so a whole Start up needs the tick box too (one PIN).
     clock = new Date(2026, 11, 20, 10, 0);
     plan = (await post('/api/plans', { groups: ['pastor', 'keys'], service: 'English' })).body;
-    assert.equal(plan.needsOverride, true);
+    assert.equal(plan.confirmLive, true);
     const locked = await post(`/api/plans/${plan.id}/apply`, { pin: '1234' });
     assert.equal(locked.status, 403);
-    assert.match(locked.body.error, /override PIN/);
-    assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234', overridePin: '5678' })).status, 200);
+    assert.match(locked.body.error, /whoever is at the desk/);
+    assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234', confirmLive: true })).status, 200);
     assert.equal(foh.values.get('/ch/17/mix/on'), 1, 'keys unmuted');
 
     const applied = await fetch(base + '/api/applied').then(r => r.json());

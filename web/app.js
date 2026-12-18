@@ -96,7 +96,7 @@
     const p = $('#lock');
     p.className = 'lock' + (lock.on ? ' on' : '');
     p.textContent = lock.on
-      ? `Live-service lock is on (${lock.why}). Up to 3 changes need the team PIN and a confirmation; more need the override PIN too.`
+      ? `Live-service lock is on (${lock.why}). Every change needs the team PIN and a tick to confirm it was checked with whoever is at the desk.`
       : `Live-service lock is off (${lock.why}).`;
   }
 
@@ -254,7 +254,6 @@
       g.append(ul);
       rf.append(g);
     }
-    $('#override-row').hidden = !plan.needsOverride;
     $('#confirm-row').hidden = !plan.confirmLive;
     if (plan.confirmText) $('#confirm-text').textContent = plan.confirmText;
     $('#apply-form').confirmLive.checked = false;
@@ -271,8 +270,8 @@
     msg.className = 'msg';
     msg.textContent = 'Applying…';
     try {
-      const r = await api(`/api/plans/${plan.id}/apply`, { method: 'POST', body: JSON.stringify({ pin: f.pin.value, overridePin: f.overridePin.value || undefined, confirmLive: f.confirmLive.checked }) });
-      f.pin.value = f.overridePin.value = '';
+      const r = await api(`/api/plans/${plan.id}/apply`, { method: 'POST', body: JSON.stringify({ pin: f.pin.value, confirmLive: f.confirmLive.checked }) });
+      f.pin.value = '';
       msg.textContent = '';
       $('#plan-card').hidden = true;
       plan = null;
@@ -316,10 +315,10 @@
   async function undo(id) {
     const pin = prompt('Team PIN to undo');
     if (pin == null) return;
-    let overridePin;
-    if (startup?.lock?.on) { overridePin = prompt('Override PIN (the live-service lock is on)'); if (overridePin == null) return; }
+    const confirmLive = !!startup?.lock?.on;
+    if (confirmLive && !confirm('The service is on. Have you checked this undo with whoever is at the desk?')) return;
     try {
-      const r = await api(`/api/applied/${id}/undo`, { method: 'POST', body: JSON.stringify({ pin, overridePin }) });
+      const r = await api(`/api/applied/${id}/undo`, { method: 'POST', body: JSON.stringify({ pin, confirmLive }) });
       const skipped = r.results.filter(x => x.status === 'skipped').length;
       const failed = r.results.filter(x => x.status === 'failed').length;
       alert(`Undone. ${r.results.length - skipped - failed} restored${skipped ? `, ${skipped} left alone because they were changed again since` : ''}${failed ? `, ${failed} didn't land` : ''}.`);
@@ -552,7 +551,7 @@
         method: 'POST',
         body: JSON.stringify({
           consoles: { foh: { host: f.foh.value }, mon: { host: f.mon.value } },
-          pins: { team: f.team.value || undefined, override: f.override.value || undefined },
+          pins: { team: f.team.value || undefined },
           companion: {
             url: f.companionUrl.value,
             buttons: Object.fromEntries(['loadSunday', 'englishEars', 'malayalamEars', 'waves'].map(k => [k, f[`b_${k}`].value]))
@@ -561,7 +560,7 @@
           currentPin: f.currentPin.value || undefined
         })
       });
-      f.team.value = f.override.value = f.currentPin.value = '';
+      f.team.value = f.currentPin.value = '';
       msg.className = 'msg ok';
       msg.textContent = r.needsSetup ? 'Saved. Still needed: both addresses and a team PIN.' : 'Saved. Connecting to the consoles…';
       loadSetup();
@@ -624,7 +623,7 @@
       return;
     }
     $('#levels-lock').textContent = r.lock.on
-      ? `Live-service lock is on (${r.lock.why}). Up to 3 changes need the team PIN and a confirmation; more need the override PIN too.`
+      ? `Live-service lock is on (${r.lock.why}). Every change needs the team PIN and a tick to confirm it was checked with whoever is at the desk.`
       : `Live-service lock is off (${r.lock.why}).`;
     levelRows = r.strips;
     renderStrips();
@@ -645,7 +644,7 @@
   function stripEl(row) {
     const d = el('div', 'strip' + (row.master ? ' master' : ''));
     const name = el('span', 'strip-name', row.label);
-    const notes = [row.channelMuted && 'channel muted', row.override && 'needs the override PIN'].filter(Boolean);
+    const notes = [row.channelMuted && 'channel muted'].filter(Boolean);
     if (notes.length) name.append(el('small', null, notes.join(' · ')));
     const n = stepsOf(row.path);
     const maxF = dbToFader(row.maxDb);

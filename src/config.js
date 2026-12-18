@@ -10,7 +10,7 @@ const DEFAULTS = {
     foh: { label: 'FOH X32', host: '' },
     mon: { label: 'Monitor X32', host: '' }
   },
-  pins: { team: null, override: null },
+  pins: { team: null },
   // Bitfocus Companion on this Mac, and where the existing Stream Deck buttons are ("page/row/column").
   companion: { url: 'http://127.0.0.1:8000', buttons: { loadSunday: '', englishEars: '', malayalamEars: '', waves: '' } },
   // Per-console safety settings (see src/safety/limits.js): they can only make the bridge stricter.

@@ -5,8 +5,8 @@
 // A change: { console: 'foh'|'mon', path, value, reason }
 //
 // One PIN: the team PIN applies anything these rules allow, including DCAs, main L/R and
-// matrices. The override PIN is only needed during the Sunday live-service lock, for anything
-// bigger than an everyday fix (see serviceGate in server.js).
+// matrices. During the Sunday live-service lock every plan also needs the "checked with whoever
+// is at the desk" tick box (see serviceGate in server.js).
 import { faderToDb, dbToFader } from '../x32/law.js';
 import { limitsFor } from './limits.js';
 
@@ -34,7 +34,6 @@ const ALLOWED = [
 ];
 
 /** Which settings are small, everyday changes (allowed during a service with a second confirmation). */
-const SMALL = new Set(['on', 'fader', 'sendOn', 'send']);
 
 /**
  * Check one change.
@@ -44,7 +43,7 @@ const SMALL = new Set(['on', 'fader', 'sendOn', 'send']);
  * @param {boolean} [ctx.serviceLock]     whether the live-service lock is on
  * @param {object} [ctx.limits]           the console's limits (safety/limits.js); built-in ceilings if left out
  * @param {(headamp: number) => number[]} [ctx.phantomChannels]  channels a preamp feeds, from the patch
- * @returns {{ok: boolean, type?: string, kind?: string, reason?: string, needsOverride?: boolean, needsConfirm?: boolean}}
+ * @returns {{ok: boolean, type?: string, kind?: string, reason?: string, needsConfirm?: boolean}}
  */
 export function check(change, { current, serviceLock = false, limits, phantomChannels } = {}) {
   if (change.console !== 'foh' && change.console !== 'mon') return { ok: false, reason: 'Unknown console.' };
@@ -78,7 +77,6 @@ export function check(change, { current, serviceLock = false, limits, phantomCha
     ok: true,
     type,
     kind: rule.kind,
-    needsOverride: serviceLock && !SMALL.has(rule.kind),
     needsConfirm: lim.confirm.includes(rule.kind)
   };
 }
@@ -99,8 +97,8 @@ export function checkPlan(changes, currentOf, { serviceLock = false, limitsOf, p
       limits: limitsOf?.(c.console),
       phantomChannels: phantomChannelsOf ? h => phantomChannelsOf(c.console, h) : undefined
     });
-    if (r.ok) allowed.push({ ...c, type: r.type, kind: r.kind, needsOverride: r.needsOverride, needsConfirm: r.needsConfirm });
+    if (r.ok) allowed.push({ ...c, type: r.type, kind: r.kind, needsConfirm: r.needsConfirm });
     else refused.push({ ...c, reason: r.reason });
   }
-  return { allowed, refused, needsOverride: allowed.some(c => c.needsOverride), needsConfirm: allowed.some(c => c.needsConfirm) };
+  return { allowed, refused, needsConfirm: allowed.some(c => c.needsConfirm) };
 }

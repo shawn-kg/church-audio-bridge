@@ -17,8 +17,8 @@ Phases 1–3 are built: live view, history, guided troubleshooting, and **setups
 - **Start up.** Press the Stream Deck's Sunday scene and ears buttons through Companion, tick what's being used (pastor's mic, vocals, keys, drums, Spotify…) and pick English or Malayalam. The bridge builds a plan from the consoles' current values: what to unmute and mute on both X32s, with a reason for each. Nothing changes until someone enters the team PIN and applies it. Each change is read back from the console to confirm it landed, logged as "bridge (approved change)", and can be undone (undo leaves alone anything changed again since). Wireless 4 is always muted and the monitor X32's channel 7 (booth talkback) is never touched.
 - **Levels.** Set up any channel or mix on either board: a fader, a dB box and a mute (or send on/off) for every channel, every bus on both X32s (in-ears, wedges, P16s and the rest), the aux inputs and Main L/R. The bridge reads each board's stereo bus links and shows a linked pair as one mix, writing only the odd bus's sends, which drive both sides. It's for setting up and fixes between songs, not live mixing: changes wait on the page until someone reviews them and enters the team PIN, then each is confirmed on the console and can be undone. Gain, 48V, routing and EQ are not offered. Levels are rounded to the steps the X32 holds (1024 for faders, 161 for sends) so the read-back matches.
 - **Waves checks.** When Waves is ticked, the Mac mini checks that SuperRack Performer is open and the X32 USB card is connected at 48 kHz (buffer size 32 is checked by hand on screen); Turn on Waves is refused if a check fails. The input meters on channels 8–16 then show whether audio is making the round trip.
-- **Safety rules.** Only mutes, faders and sends can be changed (and DCAs, mute groups and, from Troubleshoot, 48V); preamp gain, names, routing, EQ, gates and scenes cannot. Faders and sends stop at +5 dB (main and matrices at 0 dB), and no level jumps up more than 10 dB at once (bringing back something that was off doesn't count). The team PIN applies every change, including DCAs, main L/R and matrices. On Sundays 9 am–1 pm the live-service lock is on: a small fix (up to 3 mutes, faders or sends) needs the team PIN and a tick box confirming it was checked with whoever is at the desk; anything bigger, such as a whole Start up, needs the override PIN too. The lock can be turned on by hand with the team PIN and off with the override PIN.
-- **Settings page.** Finds the consoles on the network or takes their addresses, and sets the team PIN and the audio-team override PIN. Its **Safety** section, per console, can only make the bridge stricter than the built-in limits: lower fader and main limits, a smaller largest raise, channels whose 48V is never changed, and kinds of change that always need the "I've checked this" tick box.
+- **Safety rules.** Only mutes, faders and sends can be changed (and DCAs, mute groups and, from Troubleshoot, 48V); preamp gain, names, routing, EQ, gates and scenes cannot. Faders and sends stop at +5 dB (main and matrices at 0 dB), and no level jumps up more than 10 dB at once (bringing back something that was off doesn't count). The team PIN applies every change, including DCAs, main L/R and matrices. On Sundays 9 am–1 pm the live-service lock is on: every change, and every undo, also needs a tick confirming it was checked with whoever is at the desk. The lock can be turned on or off by hand for the rest of the day with the team PIN (`POST /api/lock`). There is only one PIN.
+- **Settings page.** Finds the consoles on the network or takes their addresses, and sets the team PIN. Its **Safety** section, per console, can only make the bridge stricter than the built-in limits: lower fader and main limits, a smaller largest raise, channels whose 48V is never changed, and kinds of change that always need the "I've checked this" tick box.
 
 Everything is kept on the Mac mini in the `data/` folder: `config.json`, `history/`, `snapshots/`, `summaries/` and `undo/`. Nothing goes to the internet.
 
@@ -35,7 +35,7 @@ Everything is kept on the Mac mini in the `data/` folder: `config.json`, `histor
    It starts the bridge now and every time the Mac mini logs in.
 4. Open <http://localhost:8787>. The Settings tab opens first:
    - Click **Find consoles**, then pick which one is FOH and which is the monitor, or type their addresses.
-   - Set a team PIN and an override PIN (4 to 8 digits).
+   - Set a team PIN (4 to 8 digits).
    - Optionally, enter the Companion address (usually `http://127.0.0.1:8000`) and the page/row/column of the Load Sunday Scene, English Ears, Malayalam Ears and Waves buttons (for example `1/0/2`). Without them, the Start up tab says to press those on the Stream Deck.
    - Save. Both consoles should turn green within a few seconds.
 
@@ -89,7 +89,7 @@ The addresses, meter format and value conversions (fader law, preamp gain) follo
 | `src/x32/patch.js` | Reading the patch: sources, blocks, preamps, outputs, send taps |
 | `src/setups.js` | Builds a Start up plan from what was ticked |
 | `src/levels.js` | The Levels page: every mix on both boards (stereo pairs once), and level plans |
-| `src/safety/rules.js` | What may be changed, the limits, and when the tick box or override PIN is needed |
+| `src/safety/rules.js` | What may be changed, the limits, and and when the tick box is needed |
 | `src/safety/limits.js` | The per-console safety settings, clamped to the built-in ceilings |
 | `src/safety/apply.js` | Writes an approved plan, confirms it, keeps the undo record |
 | `src/companion.js` | Presses Stream Deck buttons through Companion |

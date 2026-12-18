@@ -44,7 +44,6 @@ test('kinds the settings name always need the tick box', () => {
   const limits = limitsFor({ safety: { foh: { confirm: ['dca'] } } }, 'foh');
   const r = checkPlan([{ console: 'foh', path: '/dca/1/on', value: 1 }], () => 0, { limitsOf: () => limits });
   assert.equal(r.needsConfirm, true);
-  assert.equal(r.needsOverride, false);
   assert.equal(checkPlan([{ console: 'foh', path: '/ch/01/mix/on', value: 1 }], () => 0, { limitsOf: () => limits }).needsConfirm, false);
 });
 
