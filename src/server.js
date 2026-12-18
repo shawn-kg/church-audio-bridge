@@ -103,6 +103,7 @@ function consoleStatus(c) {
 export function createServer(ctx) {
   const streams = new Set();
   const plans = new Map(); // id -> proposed plan, kept 15 minutes
+  const troubleOpts = { lastLevel: (cid, p) => ctx.history?.lastLevel?.(cid, p) };
 
   // The live-service lock: on automatically on Sundays from 9 am to 1 pm (Mac mini time),
   // or turned on or off by hand for the rest of the day.
@@ -194,7 +195,7 @@ export function createServer(ctx) {
         const body = await readJson(req);
         // Meters are only requested while someone is troubleshooting.
         for (const c of ctx.clients.values()) c.watchMeters(30000);
-        return send(res, 200, diagnose(body, { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') }));
+        return send(res, 200, diagnose(body, { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') }, troubleOpts));
       }
 
       if (route === 'GET /api/discover') return send(res, 200, { found: await discover() });
@@ -279,12 +280,24 @@ export function createServer(ctx) {
       if (route === 'POST /api/plans') {
         const body = await readJson(req);
         const consoles = { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') };
+        // A troubleshooting fix only touches the console it was found on; the other may be off.
         for (const [id, c] of Object.entries(consoles)) {
+          if (body.troubleshoot) continue;
           if (!c?.synced) return send(res, 409, { error: `${c ? c.label : id} isn't connected and read yet, so a plan can't be built.` });
         }
-        const setup = Array.isArray(body.levels)
-          ? { steps: [], ...buildLevels(body.levels, consoles) }
-          : { refused: [], ...buildSetup({ groups: body.groups || [], service: body.service, waves: !!body.waves }, consoles) };
+        let setup;
+        if (body.troubleshoot) {
+          // The fixes are worked out again here from the consoles as they are now, never taken from the page.
+          const r = diagnose(body.troubleshoot, consoles, troubleOpts);
+          if (!r.fixes.length) return send(res, 409, { error: 'Nothing on the consoles needs fixing for this any more.' });
+          setup = {
+            title: `Fix: ${r.title}`,
+            steps: [],
+            refused: [],
+            changes: r.fixes.map(f => ({ console: f.console, path: f.path, value: f.value, what: f.what, reason: 'Found by Troubleshoot' }))
+          };
+        } else if (Array.isArray(body.levels)) setup = { steps: [], ...buildLevels(body.levels, consoles) };
+        else setup = { refused: [], ...buildSetup({ groups: body.groups || [], service: body.service, waves: !!body.waves }, consoles) };
         const checked = checkPlan(setup.changes, (cid, p) => consoles[cid].get(p), { serviceLock: lockState().on });
         checked.refused.unshift(...setup.refused);
         const id = crypto.randomBytes(6).toString('hex');

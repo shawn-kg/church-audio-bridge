@@ -132,3 +132,8 @@ html { scroll-padding-bottom: 96px; }
   .strip input.db { grid-area: db; }
   .strip .hint { grid-area: hint; }
 }
+
+/* Troubleshoot: the fix card */
+.fix-card { border-color: color-mix(in srgb, var(--bad) 45%, var(--edge)); }
+.fix-list { margin: 4px 0 12px; padding-left: 20px; display: grid; gap: 4px; }
+.fix-list.hand { color: var(--muted); }

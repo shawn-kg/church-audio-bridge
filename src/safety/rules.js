@@ -6,6 +6,7 @@ import { faderToDb, dbToFader } from '../x32/law.js';
 
 const FADER_MAX_DB = 5; // channel and bus faders, and sends
 const STEP_MAX_DB = 10; // raising a level more than this in one go is refused
+const SILENT_DB = -60; // a level at or below this counts as off, so bringing it back isn't a "raise"
 
 // Settings a change may touch, by address pattern. Anything else is refused.
 const ALLOWED = [
@@ -17,6 +18,8 @@ const ALLOWED = [
   { re: /^\/auxin\/0[1-8]\/mix\/fader$/, type: 'f', kind: 'fader', what: 'aux in fader' },
   { re: /^\/bus\/(0[1-9]|1[0-6])\/mix\/on$/, type: 'i', kind: 'on', what: 'bus mute' },
   { re: /^\/bus\/(0[1-9]|1[0-6])\/mix\/fader$/, type: 'f', kind: 'fader', what: 'bus fader' },
+  // 48V on the FOH X32's local inputs. Only Troubleshoot proposes it, for inputs listed as needing it.
+  { re: /^\/headamp\/0([0-2]\d|3[01])\/phantom$/, type: 'i', kind: 'phantom', what: '48V phantom power' },
   // These need the audio-team override PIN.
   { re: /^\/dca\/[1-8]\/(on|fader)$/, type: null, kind: 'dca', what: 'DCA', override: true },
   { re: /^\/main\/st\/mix\/(on|fader)$/, type: null, kind: 'main', what: 'main L/R', override: true },
@@ -46,7 +49,7 @@ export function check(change, { current, serviceLock = false } = {}) {
     const isMainOrMatrix = rule.kind === 'main' || rule.kind === 'matrix';
     const max = isMainOrMatrix ? dbToFader(0) : dbToFader(FADER_MAX_DB);
     if (v > max + 1e-6) return { ok: false, reason: `Above ${isMainOrMatrix ? '0' : `+${FADER_MAX_DB}`} dB, the limit for a ${rule.what}.` };
-    if (current !== undefined && current > 0) {
+    if (current !== undefined && faderToDb(current) > SILENT_DB) {
       const rise = faderToDb(v) - faderToDb(current);
       if (rise > STEP_MAX_DB) return { ok: false, reason: `Raises the level by ${Math.round(rise)} dB at once; the limit is ${STEP_MAX_DB} dB.` };
     }

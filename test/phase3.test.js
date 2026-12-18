@@ -35,9 +35,15 @@ test('rules: allowed settings pass, everything else is refused', () => {
   assert.equal(main.ok, true);
   assert.equal(main.needsOverride, true, 'main L/R needs the override PIN');
   assert.equal(check({ console: 'foh', path: '/ch/01/mix/on', value: 1 }, { serviceLock: true }).needsOverride, false, 'a mute is a small change, even in service');
-  const plan = checkPlan([{ console: 'foh', path: '/ch/01/mix/on', value: 1 }, { console: 'foh', path: '/headamp/000/phantom', value: 1 }], () => undefined);
+  const plan = checkPlan([{ console: 'foh', path: '/ch/01/mix/on', value: 1 }, { console: 'foh', path: '/headamp/012/gain', value: 0.6 }], () => undefined);
   assert.equal(plan.allowed.length, 1);
   assert.equal(plan.refused.length, 1);
+  // 48V (proposed only by Troubleshoot) is fine outside a service, needs the override PIN during one.
+  assert.equal(check({ console: 'foh', path: '/headamp/000/phantom', value: 1 }).needsOverride, false);
+  assert.equal(check({ console: 'foh', path: '/headamp/000/phantom', value: 1 }, { serviceLock: true }).needsOverride, true);
+  assert.match(check({ console: 'foh', path: '/headamp/040/phantom', value: 1 }).reason, /isn't on the list/);
+  // Bringing a silent fader back isn't a "raise", so the 10 dB limit doesn't apply.
+  assert.equal(check({ console: 'foh', path: '/ch/13/mix/fader', value: dbToFader(0) }, { current: dbToFader(-70) }).ok, true);
 });
 
 test('setup builder: unmutes what was picked, mutes the rest, and leaves the booth talkback alone', () => {

@@ -134,6 +134,21 @@ test('over HTTP: an in-ear level lands on the console, and a small fix in servic
     plan = (await post('/api/plans', { levels: [8, 9, 10, 12].map(ch => ({ mix: 'foh-ch', path: `/ch/${String(ch).padStart(2, '0')}/mix/fader`, value: dbToFader(-6) })) })).body;
     assert.equal(plan.needsOverride, true);
     assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234', confirmLive: true })).status, 403);
+
+    // Troubleshoot finds a muted main mix and fixes it through a plan (main L/R: override PIN).
+    clock = new Date(2026, 11, 16, 19, 0);
+    foh.set('/main/st/mix/on', 0);
+    await until(() => clients.get('foh').get('/main/st/mix/on') === 0);
+    const found = (await post('/api/troubleshoot', { problem: 'room' })).body;
+    assert.deepEqual(found.fixes.map(f => f.path), ['/main/st/mix/on']);
+    plan = (await post('/api/plans', { troubleshoot: { problem: 'room' } })).body;
+    assert.equal(plan.title, 'Fix: Nothing is coming out of the speakers');
+    assert.equal(plan.changes.length, 1);
+    assert.equal(plan.needsOverride, true);
+    assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234', overridePin: '5678' })).status, 200);
+    assert.equal(foh.values.get('/main/st/mix/on'), 1);
+    const again = await post('/api/plans', { troubleshoot: { problem: 'room' } });
+    assert.equal(again.status, 409, 'nothing left to fix');
   } finally {
     server.close();
     for (const c of clients.values()) c.stop();

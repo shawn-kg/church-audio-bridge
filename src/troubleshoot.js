@@ -1,12 +1,16 @@
 // Guided troubleshooting, phase 2: no AI. Each problem walks the signal chain in order,
 // using the live copy of both consoles and the input meters, and says what it found.
 //
+// When a problem is a setting on a console (a mute, a fader, a send, 48V), the step carries
+// the change that would fix it. The bridge never applies it from here: Troubleshoot hands the
+// changes to the same plan, rules, PIN and read-back as Start up and Levels.
+//
 // A step's status:
 //   ok       checked on the console and fine
 //   problem  checked on the console and wrong: this is very likely the cause
 //   check    can only be checked by hand (a cable, a battery, a pack)
 //   unknown  couldn't be checked (console not answering, meters not available yet)
-import { faderToDb, gainToDb, formatDb } from './x32/law.js';
+import { faderToDb, dbToFader, gainToDb, formatDb } from './x32/law.js';
 import { dcaList } from './x32/params.js';
 import { SIGNAL_THRESHOLD_DB } from './x32/meters.js';
 import { CHANNELS, IN_EARS, WEDGES, MATRICES } from './knowledge/setup.js';
@@ -23,8 +27,24 @@ export const PROBLEMS = [
   { id: 'wedge', title: 'A floor wedge is silent', asks: 'wedge' }
 ];
 
-const step = (title, status, detail, fix) => ({ title, status, detail, ...(fix ? { fix } : {}) });
+const step = (title, status, detail, fix, change) => ({ title, status, detail, ...(fix ? { fix } : {}), ...(change ? { change } : {}) });
 const isOnline = c => c && c.status === 'online';
+
+// Which console a flow is looking at, and how to find the level a fader had before it was pulled down.
+let ctx = { cid: 'foh', lastLevel: () => undefined };
+
+/** The level to bring a silent fader or send back to: the last one in the history, or a safe default. */
+function restoreLevel(path) {
+  const isSend = /\/mix\/\d\d\/level$/.test(path);
+  const top = /^\/(main|mtx)\//.test(path) ? 0 : 5;
+  const last = ctx.lastLevel(ctx.cid, path);
+  if (typeof last === 'number' && faderToDb(last) > SILENT_DB) {
+    const db = Math.min(top, faderToDb(last));
+    return { value: dbToFader(db), note: `back to ${formatDb(db)}, where it was before` };
+  }
+  const db = isSend ? -10 : 0;
+  return { value: dbToFader(db), note: `to ${formatDb(db)} (no earlier level in the history; adjust it on Levels after)` };
+}
 
 function levelStep(c, ch, where) {
   const db = c.channelLevelDb(ch);
@@ -36,14 +56,21 @@ function levelStep(c, ch, where) {
 function onStep(c, path, title, what) {
   const v = c.get(path);
   if (v === undefined) return step(title, 'unknown', 'Not read from the console yet.');
-  return v ? step(title, 'ok', `${what} is on.`) : step(title, 'problem', `${what} is muted.`, `Unmute ${what.toLowerCase()}.`);
+  if (v) return step(title, 'ok', `${what} is on.`);
+  const isSend = /\/mix\/\d\d\/on$/.test(path);
+  return step(title, 'problem', `${what} is ${isSend ? 'off' : 'muted'}.`, `${isSend ? 'Turn on' : 'Unmute'} ${what.toLowerCase()}.`,
+    { console: ctx.cid, path, value: 1, what: `${title}: ${isSend ? 'turn on' : 'unmute'}` });
 }
 
 function faderStep(c, path, title, what) {
   const v = c.get(path);
   if (v === undefined) return step(title, 'unknown', 'Not read from the console yet.');
   const db = faderToDb(v);
-  if (db <= SILENT_DB) return step(title, 'problem', `${what} is at ${formatDb(db)}.`, `Bring ${what.toLowerCase()} up.`);
+  if (db <= SILENT_DB) {
+    const r = restoreLevel(path);
+    return step(title, 'problem', `${what} is at ${formatDb(db)}.`, `Bring ${what.toLowerCase()} up ${r.note}.`,
+      { console: ctx.cid, path, value: r.value, what: `${title}: ${formatDb(db)} → ${formatDb(faderToDb(r.value))}` });
+  }
   return step(title, 'ok', `${what} is at ${formatDb(db)}.`);
 }
 
@@ -72,7 +99,10 @@ function channelFlow(ch, { foh }) {
   if (signal.status === 'problem') {
     const need = CHANNELS[ch]?.phantom;
     const phantom = foh.get(`/headamp/${three(ch - 1)}/phantom`);
-    if (need && phantom === 0) steps.push(step('48V phantom power', 'problem', `${name} needs 48V and it is off.`, `Turn on 48V for channel ${ch} on the FOH X32.`));
+    if (need && phantom === 0) {
+      steps.push(step('48V phantom power', 'problem', `${name} needs 48V and it is off.`, `Turn on 48V for channel ${ch} on the FOH X32.`,
+        { console: 'foh', path: `/headamp/${three(ch - 1)}/phantom`, value: 1, what: `48V for channel ${ch} (${name}): turn on` }));
+    }
     else if (need && phantom === 1) steps.push(step('48V phantom power', 'ok', '48V is on.'));
     const gain = foh.get(`/headamp/${three(ch - 1)}/gain`);
     if (gain !== undefined) steps.push(step('Preamp gain', 'ok', `Gain is ${formatDb(gainToDb(gain))}; a silent meter isn't a gain problem.`));
@@ -107,7 +137,7 @@ function channelFlow(ch, { foh }) {
     steps.push(faderStep(foh, `/bus/${two(b)}/mix/fader`, `${label} fader`, label));
   }
   if (!direct && !subgroups.length) {
-    steps.push(step('Route to the main mix', 'problem', 'The channel is not assigned to main L/R or to any bus that feeds it.', 'Assign it to its subgroup, or to main L/R, on the FOH X32.'));
+    steps.push(step('Route to the main mix', 'problem', 'The channel is not assigned to main L/R or to any bus that feeds it.', 'Assign it to its subgroup, or to main L/R, on the FOH X32. The bridge leaves routing to the desk.'));
   }
 
   steps.push(...roomFlow({ foh }, false));
@@ -200,9 +230,11 @@ function wedgeFlow(side, { mon }) {
  * Run one troubleshooting flow.
  * @param {{problem: string, channel?: number, person?: string, wedge?: string}} q
  * @param {{foh: object, mon: object}} consoles  objects with status, get(path) and channelLevelDb(ch)
- * @returns {{title: string, steps: Array, verdict: string}}
+ * @param {{lastLevel?: (console: string, path: string) => number|undefined}} [opts]  a level from the history
+ * @returns {{title: string, steps: Array, verdict: string, fixes: Array, byHand: string[]}}
  */
-export function diagnose(q, consoles) {
+export function diagnose(q, consoles, { lastLevel = () => undefined } = {}) {
+  ctx = { cid: q.problem === 'inear' || q.problem === 'wedge' ? 'mon' : 'foh', lastLevel };
   let steps;
   if (q.problem === 'channel') steps = channelFlow(Number(q.channel), consoles);
   else if (q.problem === 'inear') steps = inEarFlow(q.person, consoles);
@@ -218,5 +250,13 @@ export function diagnose(q, consoles) {
       : steps.some(s => s.status === 'check')
         ? 'Everything on the consoles looks right. Work through the checks by hand.'
         : 'Everything checked looks right.';
-  return { title: PROBLEMS.find(p => p.id === q.problem).title, steps, verdict };
+  const problems = steps.filter(s => s.status === 'problem');
+  return {
+    title: PROBLEMS.find(p => p.id === q.problem).title,
+    steps,
+    verdict,
+    // What to do about it: changes the bridge can make, and the rest to do at the desk.
+    fixes: problems.filter(s => s.change).map(s => s.change),
+    byHand: problems.filter(s => !s.change && s.fix).map(s => s.fix)
+  };
 }

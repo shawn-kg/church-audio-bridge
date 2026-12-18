@@ -92,6 +92,19 @@ export class History extends EventEmitter {
   }
 
   /**
+   * The last level a fader or send had while it was audible (above -60 dB), from the history,
+   * so Troubleshoot can bring a pulled-down fader back to where it was.
+   */
+  lastLevel(console, p, audible = v => v > 0.0625) {
+    for (const c of this.recent(5000)) {
+      if (c.console !== console || c.path !== p) continue;
+      if (typeof c.rawFrom === 'number' && audible(c.rawFrom)) return c.rawFrom;
+      if (typeof c.rawTo === 'number' && audible(c.rawTo)) return c.rawTo;
+    }
+    return undefined;
+  }
+
+  /**
    * Save a full copy of both consoles.
    * @param {string} reason   startup | after-service | manual | ...
    * @param {Array<{id: string, label: string, info: object, synced: boolean, snapshot: () => object}>} consoles

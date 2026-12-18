@@ -13,6 +13,7 @@ const mon = await new X32Sim({ port: 10024, name: 'MON-X32 (simulated)' }).start
 foh.setChannelLevel(11, 0);
 mon.setChannelLevel(11, 0);
 mon.set('/config/buslink/13-14', 1); // one stereo-linked pair, to show how the Levels tab handles it
+mon.set('/ch/15/mix/07/level', 0); // Blue's own mic pulled out of their in-ear: a console fix for the troubleshooter to offer
 foh.startWiggle(5000);
 mon.startWiggle(7000);
 console.log(`Simulated consoles on 127.0.0.1:${foh.port} (FOH) and 127.0.0.1:${mon.port} (monitor)`);

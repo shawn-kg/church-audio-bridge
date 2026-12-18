@@ -215,6 +215,8 @@
     }
     for (const [id, label] of [['foh', 'FOH X32'], ['mon', 'Monitor X32']]) {
       const ch = plan.changes.filter(c => c.console === id);
+      // A fix or a Levels change touches one console; don't list the other as "already right".
+      if (!ch.length && /^(Fix|Levels):/.test(plan.title)) continue;
       const g = el('div', 'plan-group');
       const head = `${label}: ${ch.length ? `${ch.length} change${ch.length === 1 ? '' : 's'}` : 'already right'}`;
       const ul = el('ul');
@@ -337,6 +339,7 @@
     }
   }
   function pickProblem(p) {
+    dropTsPlan();
     const ask = $('#ask');
     ask.replaceChildren();
     ask.hidden = !p.asks;
@@ -349,7 +352,7 @@
       sel.setAttribute('aria-label', p.asks === 'channel' ? 'Channel' : p.asks === 'person' ? 'Person' : 'Wedge');
       for (const [v, t] of options) { const o = el('option', null, t); o.value = v; sel.append(o); }
       ask.append(el('span', 'note', p.asks === 'channel' ? 'Which channel?' : p.asks === 'person' ? 'Whose in-ear?' : 'Which wedge?'), sel);
-      const run = () => { query = { problem: p.id, [p.asks]: sel.value }; runCheck(); };
+      const run = () => { dropTsPlan(); query = { problem: p.id, [p.asks]: sel.value }; runCheck(); };
       sel.addEventListener('change', run);
       run();
     } else runCheck();
@@ -376,7 +379,41 @@
       li.append(body);
       return li;
     }));
+    showFixes(r);
   }
+
+  function dropTsPlan() {
+    lastFixes = '';
+    if ($('#plan-card').closest('#tab-troubleshoot')) { $('#plan-card').hidden = true; $('#result-card').hidden = true; }
+  }
+
+  // The fixes card: console changes the bridge can make (through a plan and the PIN), and the rest by hand.
+  let lastFixes = '';
+  function showFixes(r) {
+    const key = JSON.stringify([r.fixes, r.byHand]);
+    if (key === lastFixes) return;
+    lastFixes = key;
+    const card = $('#ts-fix');
+    card.hidden = !r.fixes.length; // with nothing to change on a console, the steps below say it all
+    $('#ts-fix-console').hidden = !r.fixes.length;
+    $('#ts-fix-hand').hidden = !r.byHand.length;
+    $('#ts-fixes').replaceChildren(...r.fixes.map(f => el('li', null, `${f.console === 'foh' ? 'FOH X32' : 'Monitor X32'}: ${f.what}`)));
+    $('#ts-hand').replaceChildren(...r.byHand.map(t => el('li', null, t)));
+    $('#ts-fix-msg').textContent = '';
+    // Once it's fixed (or the problem changed), a plan built for the old problem goes away.
+    if (!r.fixes.length && plan?.title?.startsWith('Fix:') && $('#plan-card').closest('#tab-troubleshoot')) $('#plan-card').hidden = true;
+  }
+  $('#ts-review').addEventListener('click', async () => {
+    const msg = $('#ts-fix-msg');
+    msg.className = 'msg';
+    msg.textContent = '';
+    try {
+      const p = await api('/api/plans', { method: 'POST', body: JSON.stringify({ troubleshoot: query }) });
+      afterApply = () => check();
+      renderPlan(p, $('#tab-troubleshoot'));
+      $('#plan-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
+  });
 
   /* ---------- history ---------- */
   function changeItem(c) {
@@ -581,7 +618,7 @@
     const setLevel = v => {
       let note = '';
       let top = maxF;
-      if (cur > 0) top = Math.min(top, dbToFader(faderToDb(cur) + STEP_DB));
+      if (cur > 0 && faderToDb(cur) > -60) top = Math.min(top, dbToFader(faderToDb(cur) + STEP_DB));
       if (v > top + 1e-9) {
         v = Math.floor(top * n) / n; // round down, so the step stays inside the limit
         note = top < maxF

@@ -10,7 +10,7 @@
 <header class="top">
   <div>
     <h1>Audio bridge</h1>
-    <p class="sub">Live view of both X32s. Changes only happen from Start up and Levels, after you check the plan and enter the team PIN.</p>
+    <p class="sub">Live view of both X32s. Changes only happen from Start up, Levels and Troubleshoot fixes, after you check the plan and enter the team PIN.</p>
   </div>
   <nav class="tabs" aria-label="Sections">
     <button data-tab="status" class="tab on" aria-pressed="true">Status</button>
@@ -116,10 +116,24 @@
   <section id="tab-troubleshoot" class="panel-tab" hidden>
     <div class="card">
       <h2>What's wrong?</h2>
-      <p class="note">Pick a problem. The bridge checks both consoles and the input meters, in signal order, and lists what you need to check by hand. It never changes anything.</p>
+      <p class="note">Pick a problem. The bridge checks both consoles and the input meters, in signal order, and lists what you need to check by hand. When the cause is a setting on a console, it offers the fix; nothing changes until you review it and enter the team PIN.</p>
       <div id="problems" class="problems"></div>
       <div id="ask" class="ask" hidden></div>
     </div>
+    <div id="ts-fix" class="card fix-card" hidden>
+      <h2>Fix it</h2>
+      <div id="ts-fix-console">
+        <p class="note">The bridge can make these changes on the console:</p>
+        <ul id="ts-fixes" class="fix-list"></ul>
+        <button id="ts-review" class="btn primary">Review the fix</button>
+      </div>
+      <div id="ts-fix-hand">
+        <p class="note">Do these yourself:</p>
+        <ul id="ts-hand" class="fix-list hand"></ul>
+      </div>
+      <p id="ts-fix-msg" class="msg" role="status"></p>
+    </div>
+    <div class="plan-anchor" hidden></div>
     <div id="result" class="card" hidden>
       <h2 id="result-title"></h2>
       <p id="verdict" class="verdict"></p>
