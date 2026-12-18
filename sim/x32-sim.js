@@ -95,7 +95,8 @@ export class X32Sim {
     }
     if (!this.types.has(msg.address)) return;
     if (msg.args.length === 0) this._reply(msg.address, rinfo);
-    else this.set(msg.address, msg.args[0].value, rinfo);
+    // A real X32 holds send levels in 161 steps, so a value sent between steps reads back rounded.
+    else this.set(msg.address, /\/level$/.test(msg.address) && typeof msg.args[0].value === 'number' ? Math.round(msg.args[0].value * 160) / 160 : msg.args[0].value, rinfo);
   }
 
   /** Set a bus master's meter level (linear). */

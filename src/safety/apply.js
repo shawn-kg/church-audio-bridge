@@ -4,6 +4,7 @@
 // Each change is written, then read back from the console to confirm it landed.
 // Undo writes the old values back, but skips any setting someone has changed since,
 // so a fader moved on the desk afterwards is left alone.
+import { quantize } from '../x32/law.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -39,7 +40,9 @@ export class Applier {
     const id = `${new Date().toISOString().replace(/[:.]/g, '-')}_${crypto.randomBytes(3).toString('hex')}`;
     const record = { id, time: new Date().toISOString(), title: meta.title, by: meta.by, undone: null, changes: [] };
     const results = [];
-    for (const c of changes) {
+    for (const c0 of changes) {
+      // Round to a step the console holds, so the read-back compares like with like.
+      const c = c0.type === 'f' ? { ...c0, value: quantize(c0.path, c0.value) } : c0;
       const client = this._client(c.console);
       const from = client.get(c.path);
       record.changes.push({ console: c.console, path: c.path, type: c.type, from, to: c.value, what: c.what });

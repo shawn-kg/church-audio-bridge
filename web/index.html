@@ -10,11 +10,12 @@
 <header class="top">
   <div>
     <h1>Audio bridge</h1>
-    <p class="sub">Live view of both X32s. Changes only happen from Start up, after you check the plan and enter the team PIN.</p>
+    <p class="sub">Live view of both X32s. Changes only happen from Start up and Levels, after you check the plan and enter the team PIN.</p>
   </div>
   <nav class="tabs" aria-label="Sections">
     <button data-tab="status" class="tab on" aria-pressed="true">Status</button>
     <button data-tab="startup" class="tab" aria-pressed="false">Start up</button>
+    <button data-tab="levels" class="tab" aria-pressed="false">Levels</button>
     <button data-tab="troubleshoot" class="tab" aria-pressed="false">Troubleshoot</button>
     <button data-tab="history" class="tab" aria-pressed="false">History</button>
     <button data-tab="setup" class="tab" aria-pressed="false">Settings</button>
@@ -76,6 +77,7 @@
       <div id="plan-refused"></div>
       <form id="apply-form" class="form">
         <label>Team PIN <input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label>
+        <label id="confirm-row" class="waves-pick" hidden><input type="checkbox" name="confirmLive"> The service is on: I've checked this small fix with whoever is at the desk</label>
         <label id="override-row" hidden>Audio-team override PIN <input name="overridePin" type="password" inputmode="numeric" autocomplete="off"></label>
         <button class="btn primary" type="submit">Apply these changes</button>
         <p id="apply-msg" class="msg" role="status"></p>
@@ -86,11 +88,29 @@
       <p id="result-summary" class="verdict"></p>
       <ol id="result-list" class="steps"></ol>
     </div>
-    <div class="card">
+    <div class="plan-anchor" hidden></div>
+    <div id="applied-card" class="card">
       <h2>Recently applied</h2>
       <p class="note">Undo puts back the earlier values, but leaves alone anything changed again since.</p>
       <ol id="applied" class="changes"></ol>
     </div>
+  </section>
+
+  <section id="tab-levels" class="panel-tab" hidden>
+    <p id="levels-lock" class="lock"></p>
+    <div class="card">
+      <h2>Levels</h2>
+      <p class="note">For setting up and for fixes between songs, not live mixing. Moves wait here until you review them and enter the team PIN. Faders stop at +5 dB, and a level can't go up more than 10 dB at once.</p>
+      <label class="mix-pick">Mix <select id="mix"></select></label>
+      <p id="levels-msg" class="msg" role="status"></p>
+      <div id="strips" class="strips"></div>
+    </div>
+    <div id="levels-bar" class="pending-bar" hidden>
+      <span id="levels-count"></span>
+      <button id="levels-reset" class="btn" type="button">Reset</button>
+      <button id="levels-review" class="btn primary" type="button">Review</button>
+    </div>
+    <div class="plan-anchor" hidden></div>
   </section>
 
   <section id="tab-troubleshoot" class="panel-tab" hidden>

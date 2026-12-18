@@ -32,3 +32,14 @@ export function formatDb(db) {
   const r = Math.round(db * 10) / 10;
   return `${r > 0 ? '+' : ''}${r.toFixed(1).replace(/\.0$/, '')} dB`;
 }
+
+/**
+ * Round a level to a step the console can hold, so the value read back matches what was sent.
+ * Channel and bus faders have 1024 steps; send levels have 161 (Maillot, Level Table appendix).
+ */
+export function quantize(path, value) {
+  if (typeof value !== 'number') return value;
+  if (/\/level$/.test(path)) return Math.round(value * 160) / 160;
+  if (/\/fader$/.test(path)) return Math.round(value * 1023) / 1023;
+  return value;
+}

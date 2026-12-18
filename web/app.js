@@ -30,9 +30,10 @@
   function showTab(t) {
     tab = t;
     document.querySelectorAll('.tab').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-pressed', b.dataset.tab === t); });
-    for (const id of ['status', 'startup', 'troubleshoot', 'history', 'setup']) $(`#tab-${id}`).hidden = id !== t;
+    for (const id of ['status', 'startup', 'levels', 'troubleshoot', 'history', 'setup']) $(`#tab-${id}`).hidden = id !== t;
     if (t === 'status') loadChannels();
     if (t === 'startup') loadStartup();
+    if (t === 'levels') loadLevels();
     if (t === 'troubleshoot') loadTroubleshoot();
     if (t === 'history') loadHistory();
     if (t === 'setup') loadSetup();
@@ -183,20 +184,35 @@
   }
 
   $('#build').addEventListener('click', async () => {
+    let p;
     try {
-      plan = await api('/api/plans', { method: 'POST', body: JSON.stringify({ groups: [...picked], service, waves: $('#waves').checked }) });
+      p = await api('/api/plans', { method: 'POST', body: JSON.stringify({ groups: [...picked], service, waves: $('#waves').checked }) });
     } catch (e) { alert(e.message); return; }
+    afterApply = null;
+    renderPlan(p, $('#tab-startup'));
+  });
+
+  // Called after a plan is applied (the Levels tab uses it to clear its pending moves).
+  let afterApply = null;
+
+  /** Show a plan in the given tab. The plan, result and recently-applied cards are shared between tabs. */
+  function renderPlan(p, section) {
+    plan = p;
+    section.querySelector('.plan-anchor').before($('#plan-card'), $('#result-card'), $('#applied-card'));
+    loadApplied();
     $('#result-card').hidden = true;
     $('#plan-card').hidden = false;
     $('#plan-title').textContent = plan.title;
     const list = $('#plan-list');
     list.replaceChildren();
-    const first = el('div', 'plan-group');
-    first.append(el('h3', null, 'Before applying'));
-    const ul0 = el('ul');
-    for (const st of plan.steps) ul0.append(el('li', null, `${st.title}: ${st.detail}`));
-    first.append(ul0);
-    list.append(first);
+    if (plan.steps.length) {
+      const first = el('div', 'plan-group');
+      first.append(el('h3', null, 'Before applying'));
+      const ul0 = el('ul');
+      for (const st of plan.steps) ul0.append(el('li', null, `${st.title}: ${st.detail}`));
+      first.append(ul0);
+      list.append(first);
+    }
     for (const [id, label] of [['foh', 'FOH X32'], ['mon', 'Monitor X32']]) {
       const ch = plan.changes.filter(c => c.console === id);
       const g = el('div', 'plan-group');
@@ -234,9 +250,12 @@
       rf.append(g);
     }
     $('#override-row').hidden = !plan.needsOverride;
+    $('#confirm-row').hidden = !plan.confirmLive;
+    $('#apply-form').confirmLive.checked = false;
+    $('#apply-form').confirmLive.required = !!plan.confirmLive;
     $('#apply-msg').textContent = plan.changes.length ? '' : 'Nothing to change: both consoles already match.';
     $('#plan-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
+  }
 
   $('#apply-form').addEventListener('submit', async ev => {
     ev.preventDefault();
@@ -246,13 +265,14 @@
     msg.className = 'msg';
     msg.textContent = 'Applying…';
     try {
-      const r = await api(`/api/plans/${plan.id}/apply`, { method: 'POST', body: JSON.stringify({ pin: f.pin.value, overridePin: f.overridePin.value || undefined }) });
+      const r = await api(`/api/plans/${plan.id}/apply`, { method: 'POST', body: JSON.stringify({ pin: f.pin.value, overridePin: f.overridePin.value || undefined, confirmLive: f.confirmLive.checked }) });
       f.pin.value = f.overridePin.value = '';
       msg.textContent = '';
       $('#plan-card').hidden = true;
       plan = null;
       showResult(r);
       loadApplied();
+      if (afterApply) afterApply();
     } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
   });
 
@@ -263,7 +283,7 @@
     sum.className = 'verdict ' + (failed.length ? 'problem' : 'fine');
     sum.textContent = failed.length
       ? `${r.results.length - failed.length} of ${r.results.length} changes landed. The ones marked Problem didn't: check them on the console.`
-      : `All ${r.results.length} changes landed on the consoles.`;
+      : r.results.length === 1 ? 'The change landed on the console.' : `All ${r.results.length} changes landed on the consoles.`;
     $('#result-list').replaceChildren(...r.results.map(x => stepItem({ title: x.what, status: x.landed ? 'ok' : 'problem', detail: x.landed ? 'Confirmed on the console.' : 'The console reported a different value.' })));
   }
 
@@ -276,7 +296,7 @@
       const li = el('li');
       li.append(el('time', null, new Date(a.time).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })));
       const row = el('div', 'applied-row');
-      row.append(el('span', null, `${a.title} · ${a.changes} changes${a.undone ? ' · undone' : ''}`));
+      row.append(el('span', null, `${a.title} · ${a.changes} change${a.changes === 1 ? '' : 's'}${a.undone ? ' · undone' : ''}`));
       if (!a.undone) {
         const b = el('button', 'btn', 'Undo');
         b.addEventListener('click', () => undo(a.id));
@@ -445,6 +465,158 @@
     }
   });
 
+  /* ---------- levels ---------- */
+  // Same limits as src/safety/rules.js; the server checks again, these just stop the fader at the limit.
+  const MAX_DB = 5;
+  const STEP_DB = 10;
+  const faderToDb = f => (!(f > 0) ? -Infinity : f >= 0.5 ? f * 40 - 30 : f >= 0.25 ? f * 80 - 50 : f >= 0.0625 ? f * 160 - 70 : f * 480 - 90);
+  const dbToFader = d => {
+    if (d === -Infinity || d <= -90) return 0;
+    const f = d >= -10 ? (d + 30) / 40 : d >= -30 ? (d + 50) / 80 : d >= -60 ? (d + 70) / 160 : (d + 90) / 480;
+    return Math.min(1, Math.max(0, f));
+  };
+  // Send levels have 161 steps on the X32, faders 1024.
+  const stepsOf = path => (/\/level$/.test(path) ? 160 : 1023);
+  const dbText = f => {
+    const d = faderToDb(f);
+    return d === -Infinity ? '-∞' : `${d > 0 ? '+' : ''}${(Math.round(d * 10) / 10).toFixed(1).replace(/\.0$/, '')}`;
+  };
+  let mixes = null;
+  let mixId = null;
+  let levelRows = [];
+  const pending = new Map(); // path -> { mix, path, value }
+
+  async function loadLevels() {
+    if (!mixes) {
+      try { ({ mixes } = await api('/api/levels')); } catch (e) { $('#levels-msg').textContent = e.message; return; }
+      const sel = $('#mix');
+      for (const m of mixes) {
+        const o = el('option', null, m.label);
+        o.value = m.id;
+        sel.append(o);
+      }
+      mixId = mixes[0].id;
+      sel.addEventListener('change', () => { mixId = sel.value; loadStrips(); });
+    }
+    loadStrips();
+  }
+
+  async function loadStrips() {
+    const msg = $('#levels-msg');
+    let r;
+    try {
+      r = await api(`/api/levels/${mixId}`);
+      msg.textContent = '';
+    } catch (e) {
+      msg.className = 'msg err';
+      msg.textContent = e.message;
+      $('#strips').replaceChildren();
+      return;
+    }
+    $('#levels-lock').textContent = r.lock.on
+      ? `Live-service lock is on (${r.lock.why}). Up to 3 level changes need the team PIN and a confirmation; more need the override PIN too.`
+      : `Live-service lock is off (${r.lock.why}).`;
+    levelRows = r.strips;
+    renderStrips();
+  }
+
+  function renderStrips() {
+    $('#strips').replaceChildren(...levelRows.map(stripEl));
+    updateBar();
+  }
+
+  function stripEl(row) {
+    const d = el('div', 'strip' + (row.master ? ' master' : ''));
+    const name = el('span', 'strip-name', row.label);
+    const notes = [row.muted && 'muted', row.sendOff && 'send off'].filter(Boolean);
+    if (notes.length) name.append(el('small', null, notes.join(' · ')));
+    const n = stepsOf(row.path);
+    const range = el('input');
+    range.type = 'range';
+    range.min = '0';
+    range.max = String(dbToFader(MAX_DB));
+    range.step = String(1 / n);
+    range.setAttribute('aria-label', `${row.label} level`);
+    const box = el('input', 'db');
+    box.inputMode = 'decimal';
+    box.setAttribute('aria-label', `${row.label} in dB`);
+    const reset = el('button', 'btn reset', '↺');
+    reset.type = 'button';
+    reset.title = 'Back to the console value';
+    reset.setAttribute('aria-label', `Reset ${row.label}`);
+    const hint = el('p', 'hint');
+    hint.hidden = true;
+    d.append(name, range, box, reset, hint);
+
+    const cur = row.value ?? 0;
+    const show = v => {
+      range.value = String(v);
+      box.value = dbText(v);
+      const changed = Math.abs(v - cur) > 1e-9;
+      d.classList.toggle('changed', changed);
+      reset.style.visibility = changed ? 'visible' : 'hidden';
+    };
+    const setTo = v => {
+      let note = '';
+      let top = dbToFader(MAX_DB);
+      if (cur > 0) top = Math.min(top, dbToFader(faderToDb(cur) + STEP_DB));
+      if (v > top + 1e-9) {
+        v = Math.floor(top * n) / n; // round down, so the step stays inside the limit
+        note = top < dbToFader(MAX_DB)
+          ? `Stopped at ${dbText(v)} dB: a level can't go up more than ${STEP_DB} dB at once. Apply this, then raise it again.`
+          : `Stopped at +${MAX_DB} dB, the limit.`;
+      } else {
+        v = Math.round(v * n) / n;
+      }
+      hint.textContent = note;
+      hint.hidden = !note;
+      show(v);
+      if (Math.abs(v - cur) > 1e-9) pending.set(row.path, { mix: mixId, path: row.path, value: v });
+      else pending.delete(row.path);
+      updateBar();
+    };
+    range.addEventListener('input', () => setTo(Number(range.value)));
+    box.addEventListener('change', () => {
+      const t = box.value.trim().replace('−', '-').replace(/\s*db$/i, '');
+      if (/^(-?inf|-?∞|off)$/i.test(t)) return setTo(0);
+      const num = Number(t);
+      if (t === '' || !Number.isFinite(num)) { box.value = dbText(Number(range.value)); return; }
+      setTo(dbToFader(num));
+    });
+    box.addEventListener('keydown', e => { if (e.key === 'Enter') box.blur(); });
+    reset.addEventListener('click', () => setTo(cur));
+    if (row.value === undefined) range.disabled = box.disabled = true;
+    const p = pending.get(row.path);
+    show(p ? p.value : cur);
+    return d;
+  }
+
+  function updateBar() {
+    const n = pending.size;
+    $('#levels-bar').hidden = !n;
+    const elsewhere = [...pending.values()].filter(p => p.mix !== mixId).length;
+    $('#levels-count').textContent = `${n} waiting${elsewhere ? ` (${elsewhere} in other mixes)` : ''}`;
+  }
+
+  $('#levels-reset').addEventListener('click', () => { pending.clear(); renderStrips(); });
+  $('#levels-review').addEventListener('click', async () => {
+    let p;
+    try {
+      p = await api('/api/plans', { method: 'POST', body: JSON.stringify({ levels: [...pending.values()] }) });
+    } catch (e) { alert(e.message); return; }
+    afterApply = () => { pending.clear(); loadStrips(); };
+    renderPlan(p, $('#tab-levels'));
+  });
+
+  // Keep the faders in step with the consoles, but never redraw under someone's finger.
+  let stripTimer = null;
+  function refreshStripsSoon() {
+    clearTimeout(stripTimer);
+    stripTimer = setTimeout(() => {
+      if (tab === 'levels' && !$('#strips').contains(document.activeElement)) loadStrips();
+    }, 1500);
+  }
+
   /* ---------- live updates ---------- */
   const events = new EventSource('/api/events');
   events.addEventListener('status', e => {
@@ -452,6 +624,7 @@
     if (tab === 'status') loadChannels();
   });
   events.addEventListener('logged', e => {
+    if (tab === 'levels') refreshStripsSoon();
     if (tab !== 'history') return;
     const list = $('#changes');
     if (list.firstChild && list.firstChild.textContent === 'No changes logged yet.') list.replaceChildren();

@@ -2,7 +2,7 @@
 
 A small program for the church audio computer (the FOH Mac mini) that keeps a live copy of both Behringer X32 consoles and shows it on a web page. It logs every change, saves snapshots and writes a weekly summary of what changed.
 
-Phases 1–3 are built: live view, history, guided troubleshooting, and **setups by buttons**. The bridge only changes a console from the Start up tab, after someone has checked the plan and entered the team PIN; everything else is read-only. The full plan is in [docs/design.md](docs/design.md); an optional AI phase 4 is not built.
+Phases 1–3 are built: live view, history, guided troubleshooting, and **setups by buttons**. The bridge only changes a console from the Start up and Levels tabs, after someone has checked the plan and entered the team PIN; everything else is read-only. The full plan is in [docs/design.md](docs/design.md); an optional AI phase 4 is not built.
 
 ## What it does
 
@@ -13,8 +13,9 @@ Phases 1–3 are built: live view, history, guided troubleshooting, and **setups
 - **Weekly summary.** Compares this Sunday's snapshot with last Sunday's and lists what changed, grouped into preamp gain, sends (in-ears, wedges, P16s), mutes, faders and names.
 - **Guided troubleshooting.** Pick a problem: a channel with no sound, someone's in-ear, nothing from the speakers, the livestream, or a floor wedge. The bridge reads both consoles and their level meters in signal order and shows each step as OK, Problem or By hand, with what to do. A silent meter points to the physical checks for that channel (mic, receiver or DI, sub snake input, 48V); a live meter points to the console settings (mute, fader, DCA, subgroup, main, matrices, in-ear sends and mix masters). Meters are only requested while the Troubleshoot tab is open.
 - **Start up.** Press the Stream Deck's Sunday scene and ears buttons through Companion, tick what's being used (pastor's mic, vocals, keys, drums, Spotify…) and pick English or Malayalam. The bridge builds a plan from the consoles' current values: what to unmute and mute on both X32s, with a reason for each. Nothing changes until someone enters the team PIN and applies it. Each change is read back from the console to confirm it landed, logged as "bridge (approved change)", and can be undone (undo leaves alone anything changed again since). Wireless 4 is always muted and the monitor X32's channel 7 (booth talkback) is never touched.
+- **Levels.** A fader and a dB box for each FOH channel, and for each in-ear and wedge mix on the monitor X32 (every channel's send to that mix, plus the mix master). It's for setting up and fixes between songs, not live mixing: moves wait on the page until someone reviews them and enters the team PIN, then each is confirmed on the console and can be undone like a Start up. Levels are rounded to the steps the X32 holds (1024 for faders, 161 for sends) so the read-back matches.
 - **Waves checks.** When Waves is ticked, the Mac mini checks that SuperRack Performer is open and the X32 USB card is connected at 48 kHz (buffer size 32 is checked by hand on screen); Turn on Waves is refused if a check fails. The input meters on channels 8–16 then show whether audio is making the round trip.
-- **Safety rules.** Only mutes, faders and sends can be changed; preamp gain, 48V, names, routing and scenes cannot. Faders and sends stop at +5 dB (main and matrices at 0 dB), and no level jumps up more than 10 dB at once. Main L/R, matrices and DCAs need the audio-team override PIN. On Sundays 9 am–1 pm the live-service lock is on: mutes and sends need only the team PIN, anything bigger needs the override PIN. The lock can be turned on by hand with the team PIN and off with the override PIN.
+- **Safety rules.** Only mutes, faders and sends can be changed; preamp gain, 48V, names, routing and scenes cannot. Faders and sends stop at +5 dB (main and matrices at 0 dB), and no level jumps up more than 10 dB at once. Main L/R, matrices and DCAs need the audio-team override PIN. On Sundays 9 am–1 pm the live-service lock is on: a small fix (up to 3 mutes, faders or sends) needs the team PIN and a tick box confirming it was checked with whoever is at the desk; anything bigger, such as a whole Start up, needs the override PIN too. The lock can be turned on by hand with the team PIN and off with the override PIN.
 - **Settings page.** Finds the consoles on the network or takes their addresses, and sets the team PIN and the audio-team override PIN.
 
 Everything is kept on the Mac mini in the `data/` folder: `config.json`, `history/`, `snapshots/`, `summaries/` and `undo/`. Nothing goes to the internet.
@@ -56,7 +57,7 @@ This starts two simulated X32s (each moves a random fader every few seconds, and
 npm test
 ```
 
-The tests run the bridge's console connection against the simulator. They check that it mirrors every setting, reads meters, reports changes, notices a console going away and catching up, never sends a value unless asked, that each troubleshooting flow finds the planted fault, that the safety rules refuse what they should, that a setup mutes and unmutes the right channels, and that applying needs the right PINs, lands on the simulator and can be undone.
+The tests run the bridge's console connection against the simulator. They check that it mirrors every setting, reads meters, reports changes, notices a console going away and catching up, never sends a value unless asked, that each troubleshooting flow finds the planted fault, that the safety rules refuse what they should, that a setup mutes and unmutes the right channels, that levels are rounded to the console's steps and only Levels-page faders can be set, and that applying needs the right PINs (and the tick box for a small fix during a service), lands on the simulator and can be undone.
 
 ## How it talks to the X32s
 
@@ -67,7 +68,7 @@ The X32 is controlled with OSC messages over UDP port 10023, the same way Compan
 - a setting's address with no value, which asks for its current value
 - `/meters` with the name of a meter bank (`/meters/1` for the 32 input channels, `/meters/2` for buses, matrices and main L/R), only while someone is troubleshooting
 
-None of these change anything on a console. Changes are only sent by `src/safety/apply.js`, for an applied Start up plan or an undo, and each one is a setting's address with a value (`/ch/13/mix/on ,i 0`), followed by a query to confirm it.
+None of these change anything on a console. Changes are only sent by `src/safety/apply.js`, for an applied Start up or Levels plan or an undo, and each one is a setting's address with a value (`/ch/13/mix/on ,i 0`), followed by a query to confirm it.
 
 The addresses, meter format and value conversions (fader law, preamp gain) follow the *Unofficial X32/M32 OSC Remote Protocol* by Patrick-Gilles Maillot (v4.02). They still need checking against the real consoles the first time the bridge runs at church: compare a few faders, gains and meters on the page with the desks, then try a small Start up (one channel) outside a service and undo it. The Companion button presses use Companion 3's HTTP API (`POST /api/location/<page>/<row>/<column>/press`), which also needs a first check there.
 
@@ -83,6 +84,7 @@ The addresses, meter format and value conversions (fader law, preamp gain) follo
 | `src/x32/meters.js` | Meter banks and decoding |
 | `src/troubleshoot.js` | The guided troubleshooting flows |
 | `src/setups.js` | Builds a Start up plan from what was ticked |
+| `src/levels.js` | The Levels page's mixes and faders, and level plans |
 | `src/safety/rules.js` | What may be changed, limits and when the override PIN is needed |
 | `src/safety/apply.js` | Writes an approved plan, confirms it, keeps the undo record |
 | `src/companion.js` | Presses Stream Deck buttons through Companion |

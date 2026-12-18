@@ -12,7 +12,7 @@ import { X32Client } from '../src/x32/client.js';
 import { History } from '../src/history.js';
 import { createServer } from '../src/server.js';
 import { hashPin } from '../src/config.js';
-import { dbToFader } from '../src/x32/law.js';
+import { dbToFader, quantize } from '../src/x32/law.js';
 import { findCard } from '../src/mac.js';
 import { parseLocation } from '../src/companion.js';
 
@@ -74,7 +74,7 @@ test('apply writes, confirms on the console, logs as the bridge, and undo puts i
     const r = await applier.apply(plan.allowed, { title: 'test', by: 'team PIN' });
     assert.equal(r.landed, true);
     assert.equal(sim.values.get('/ch/13/mix/on'), 0);
-    assert.ok(Math.abs(sim.values.get('/ch/17/mix/fader') - dbToFader(-5)) < 1e-6);
+    assert.ok(Math.abs(sim.values.get('/ch/17/mix/fader') - quantize('/ch/17/mix/fader', dbToFader(-5))) < 1e-6, 'rounded to one of the 1024 fader steps (OSC sends 32-bit floats)');
     assert.ok(changes.find(c => c.path === '/ch/13/mix/on')?.source.startsWith('bridge'));
 
     // Someone moves the keys fader on the desk afterwards: undo leaves it alone.

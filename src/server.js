@@ -12,6 +12,7 @@ import { parseHost } from './x32/client.js';
 import { diagnose, PROBLEMS } from './troubleshoot.js';
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { GROUPS, buildSetup } from './setups.js';
+import { MIXES, mixOf, strips, buildLevels } from './levels.js';
 import { checkPlan } from './safety/rules.js';
 import { macChecks } from './mac.js';
 import { press } from './companion.js';
@@ -59,6 +60,20 @@ export function channelRows(client) {
     });
   }
   return rows;
+}
+
+/** During the live-service lock, a small fix (up to this many mutes, faders or sends) needs the team PIN and a confirmation. */
+const SMALL_FIX_MAX = 3;
+
+/**
+ * What a checked plan needs before it can be applied.
+ * @returns {{override: boolean, confirm: boolean}}
+ */
+export function serviceGate(checked, lock) {
+  if (checked.needsOverride) return { override: true, confirm: false };
+  if (!lock) return { override: false, confirm: false };
+  const small = checked.allowed.length <= SMALL_FIX_MAX;
+  return { override: !small, confirm: small };
 }
 
 function consoleStatus(c) {
@@ -132,7 +147,18 @@ export function createServer(ctx) {
         return;
       }
 
-      let m = url.pathname.match(/^\/api\/consoles\/(foh|mon)\/channels$/);
+      if (route === 'GET /api/levels') return send(res, 200, { mixes: MIXES.map(({ id, label }) => ({ id, label })) });
+
+      let m = url.pathname.match(/^\/api\/levels\/([\w-]+)$/);
+      if (req.method === 'GET' && m) {
+        const mix = mixOf(m[1]);
+        if (!mix) return send(res, 404, { error: 'Unknown mix' });
+        const c = ctx.clients.get(mix.console);
+        if (!c?.synced) return send(res, 409, { error: `${c ? c.label : mix.console} isn't connected and read yet.` });
+        return send(res, 200, { mix: { id: mix.id, label: mix.label, console: mix.console }, strips: strips(mix, c), lock: lockState() });
+      }
+
+      m = url.pathname.match(/^\/api\/consoles\/(foh|mon)\/channels$/);
       if (req.method === 'GET' && m) {
         const c = ctx.clients.get(m[1]);
         return send(res, 200, { console: consoleStatus(c), channels: channelRows(c) });
@@ -255,12 +281,16 @@ export function createServer(ctx) {
         for (const [id, c] of Object.entries(consoles)) {
           if (!c?.synced) return send(res, 409, { error: `${c ? c.label : id} isn't connected and read yet, so a plan can't be built.` });
         }
-        const setup = buildSetup({ groups: body.groups || [], service: body.service, waves: !!body.waves }, consoles);
+        const setup = Array.isArray(body.levels)
+          ? { steps: [], ...buildLevels(body.levels, consoles) }
+          : { refused: [], ...buildSetup({ groups: body.groups || [], service: body.service, waves: !!body.waves }, consoles) };
         const checked = checkPlan(setup.changes, (cid, p) => consoles[cid].get(p), { serviceLock: lockState().on });
+        checked.refused.unshift(...setup.refused);
         const id = crypto.randomBytes(6).toString('hex');
         plans.set(id, { id, title: setup.title, changes: checked.allowed, createdAt: Date.now() });
         for (const [k, v] of plans) if (Date.now() - v.createdAt > 15 * 60000) plans.delete(k);
-        return send(res, 200, { id, title: setup.title, steps: setup.steps, changes: checked.allowed, refused: checked.refused, needsOverride: checked.needsOverride || lockState().on });
+        const gate = serviceGate(checked, lockState().on);
+        return send(res, 200, { id, title: setup.title, steps: setup.steps, changes: checked.allowed, refused: checked.refused, needsOverride: gate.override, confirmLive: gate.confirm });
       }
 
       m = url.pathname.match(/^\/api\/plans\/([a-f0-9]+)\/apply$/);
@@ -274,10 +304,12 @@ export function createServer(ctx) {
         const lock = lockState().on;
         const fresh = plan.changes.filter(c => consoles[c.console]?.get(c.path) !== c.value);
         const checked = checkPlan(fresh, (cid, p) => consoles[cid]?.get(p), { serviceLock: lock });
-        const override = checked.needsOverride || lock;
+        const gate = serviceGate(checked, lock);
+        const override = gate.override;
         if (override && !checkPin(body.overridePin, ctx.config.pins.override)) {
-          return send(res, 403, { error: lock ? 'The live-service lock is on: the override PIN is needed.' : 'This plan needs the audio-team override PIN.' });
+          return send(res, 403, { error: lock ? 'The live-service lock is on and this is more than a small fix: the override PIN is needed.' : 'This plan needs the audio-team override PIN.' });
         }
+        if (gate.confirm && body.confirmLive !== true) return send(res, 403, { error: 'The service is on: tick the box to confirm this small fix.' });
         if (checked.refused.length) return send(res, 409, { error: 'Something changed on the console since the plan was built. Build it again.', refused: checked.refused });
         plans.delete(plan.id);
         const result = await ctx.applier.apply(checked.allowed, { title: plan.title, by: override ? 'team PIN + override PIN' : 'team PIN' });
