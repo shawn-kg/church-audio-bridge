@@ -644,6 +644,13 @@
     f.companionUrl.value = s.companion?.url || '';
     for (const k of ['loadSunday', 'englishEars', 'malayalamEars', 'waves']) f[`b_${k}`].value = s.companion?.buttons?.[k] || '';
     session.hasPin = s.hasTeamPin;
+    aiSettings = s.ai;
+    const sel = $('#ai-provider');
+    sel.replaceChildren(new Option('None (simple reader only)', 'none'), ...s.ai.providers.map(p => new Option(p.label, p.id)));
+    sel.value = s.ai.provider;
+    f.aiModel.value = s.ai.model || '';
+    f.aiKey.value = '';
+    showAiProvider();
     renderSession();
     for (const cid of ['foh', 'mon']) {
       const l = s.safety[cid];
@@ -664,6 +671,36 @@
     }
   }
   // The safety settings from the form; an empty box means "use the built-in limit".
+  let aiSettings = null;
+  function showAiProvider() {
+    const id = $('#ai-provider').value;
+    const p = aiSettings?.providers.find(x => x.id === id);
+    $('#ai-model').placeholder = p ? p.defaultModel : '';
+    $('#ai-model').disabled = $('#ai-key').disabled = !p;
+    $('#ai-key-note').textContent = !p ? '' : `${aiSettings.hasKey[id] ? 'A key is saved.' : 'No key saved yet.'} Get a free key at ${p.keyUrl}.`;
+    $('#ai-clear').hidden = !p || !aiSettings.hasKey[id];
+    $('#ai-test').hidden = !p;
+  }
+  $('#ai-provider').addEventListener('change', showAiProvider);
+  $('#ai-test').addEventListener('click', async () => {
+    const msg = $('#ai-msg');
+    msg.className = 'msg';
+    msg.textContent = 'Asking… (save first if you changed anything)';
+    try {
+      const r = await act('/api/ai/test');
+      msg.className = 'msg ok';
+      msg.textContent = `${r.provider} (${r.model}) answered in ${(r.ms / 1000).toFixed(1)} s.`;
+    } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
+  });
+  $('#ai-clear').addEventListener('click', async () => {
+    const id = $('#ai-provider').value;
+    if (!confirm('Remove the saved API key?')) return;
+    try {
+      await act('/api/setup', { ai: { clearKeys: [id] } });
+      loadSetup();
+    } catch (e) { $('#ai-msg').className = 'msg err'; $('#ai-msg').textContent = e.message; }
+  });
+
   function safetyFromForm(f) {
     const num = v => (String(v).trim() === '' ? undefined : Number(String(v).replace('+', '')));
     return Object.fromEntries(['foh', 'mon'].map(cid => [cid, {
@@ -711,6 +748,7 @@
             buttons: Object.fromEntries(['loadSunday', 'englishEars', 'malayalamEars', 'waves'].map(k => [k, f[`b_${k}`].value]))
           },
           safety: safetyFromForm(f),
+          ai: { provider: f.aiProvider.value, model: f.aiModel.value, keys: f.aiKey.value && f.aiProvider.value !== 'none' ? { [f.aiProvider.value]: f.aiKey.value } : {} },
           currentPin: f.currentPin.value || undefined
         })
       });

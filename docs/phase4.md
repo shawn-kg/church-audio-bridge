@@ -40,8 +40,8 @@ Phase 4 lets someone type what they want or what's wrong ("Blue can't hear herse
 | 4.0 | Groundwork, no AI. One PIN. The bridge mirrors the patch, sources, preamp mapping, gate/compressor, inserts, send taps and output patch (read-only). Per-console safety settings. The signal-path engine (`src/diagnose/path.js`), with Troubleshoot rebuilt on it | Done |
 | 4.1 | The tool layer (`src/ai/tools.js`): read tools and `propose_changes`, which returns a plan instead of writing | Done |
 | 4.2 | The fallback parser, the Ask tab running on it, and a diagnose form that uses the engine directly | Done |
-| 4.3 | The LLM provider interface (Groq, Gemini) and the agent loop, with a step limit and a time limit | Next |
-| 4.4 | The Ask tab on the LLM: answers in words as well as plans, with the parser kept as the fallback | |
+| 4.3 | The LLM provider interface (Groq, Gemini) and the agent loop, with a step limit and a time limit | Done |
+| 4.4 | The Ask tab on the LLM: answers in words as well as plans, with the parser kept as the fallback | Next |
 | 4.5 | First check at church: compare the patch, gate and tap readings with the desks; a small asked-for change outside a service, then Undo | |
 | 4.6 | Names, colours and scenes (see Decisions) | |
 
@@ -85,6 +85,23 @@ What it understands goes to `propose_changes` like any other caller, so the rule
 The **Ask** tab (`POST /api/ask {text}`) needs the team PIN (or an unlocked browser) and shares the tools' limit of 60 a minute. It shows what was understood and what wasn't, then either the plan card  or opens the right check on Troubleshoot. In 4.4 the LLM takes over the reading and the parser becomes the fallback.
 
 **Follow one channel** on Troubleshoot runs the signal-path engine directly: pick a channel, a console and where it should be heard (main, a mix bus, a FOH matrix or a P16 channel). Its fixes go through the same Fix it card.
+
+## The AI provider and the agent loop (4.3)
+
+`src/ai/providers.js` talks to a free hosted AI with plain `fetch`, no packages. Each provider turns the bridge's own message format (user text, the AI's tool calls, tool results) into its API's and back, so another can be added without touching the loop.
+
+| Provider | API | Default model | Key from |
+| --- | --- | --- | --- |
+| Groq | OpenAI-style chat completions with tools | `llama-3.3-70b-versatile` | console.groq.com/keys |
+| Google Gemini | `generateContent` with function declarations (schemas cut to the subset Gemini takes; the bridge checks every input itself anyway) | `gemini-2.5-flash` | aistudio.google.com/apikey |
+
+Errors come back in plain words ("the API key was refused", "the free limit was reached; wait a minute", "couldn't reach Groq (no internet?)") so Ask can fall back to the simple reader.
+
+`src/ai/agent.js` runs one question: the system prompt, the question, and the tools from 4.1. The AI calls tools, sees what they return, and answers. Limits: 8 rounds with the AI, 16 tool calls, 45 seconds, and tool results cut to 12,000 characters. On a limit it stops and says so, keeping any plan it already made. An unknown tool or bad input goes back to the AI as an error it can read. The system prompt tells it to look before answering, to use `get_setup` for names, never to claim it changed anything, and to ask rather than guess whose mix.
+
+**Settings → AI for the Ask tab:** pick the provider, optionally a model, and paste the key. The key is saved in `data/config.json` (readable only by the Mac mini user), is never sent back to the page, and can be removed. `GROQ_API_KEY` or `GEMINI_API_KEY` in the environment also work. **Test the connection** sends a one-line question. The Ask tab starts using the AI in 4.4.
+
+Tested here against a scripted fake AI and a local stand-in for each provider's API (request shape, headers, tool-call round trips, errors). A real call has to wait for the Mac mini, which can reach the internet.
 
 ## The signal-path engine
 

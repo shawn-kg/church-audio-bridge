@@ -237,6 +237,14 @@
         <label>Load English Ears button <input name="b_englishEars" placeholder="page/row/column" autocomplete="off"></label>
         <label>Load Malayalam Ears button <input name="b_malayalamEars" placeholder="page/row/column" autocomplete="off"></label>
         <label>Waves button <input name="b_waves" placeholder="page/row/column" autocomplete="off"></label>
+        <h3>AI for the Ask tab</h3>
+        <p class="note">A free hosted AI reads questions on the Ask tab and looks at the consoles through the bridge's tools. Only the question and console facts (names, levels, mutes, routing) are sent to it, never PINs. It can only propose plans: a person still applies every change. Without one, Ask uses the simple reader.</p>
+        <label>Provider <select name="aiProvider" id="ai-provider"><option value="none">None (simple reader only)</option></select></label>
+        <label>Model (blank for the default) <input name="aiModel" id="ai-model" autocomplete="off"></label>
+        <label>API key <input name="aiKey" id="ai-key" type="password" autocomplete="off" placeholder="Leave blank to keep the saved key"></label>
+        <p id="ai-key-note" class="note"></p>
+        <div class="ask-row"><button id="ai-test" class="btn" type="button">Test the connection</button><button id="ai-clear" class="btn" type="button">Remove the saved key</button></div>
+        <p id="ai-msg" class="msg" role="status"></p>
         <button class="btn primary" type="submit">Save</button>
         <p id="setup-msg" class="msg" role="status"></p>
       </form>

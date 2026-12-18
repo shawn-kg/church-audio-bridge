@@ -12,6 +12,7 @@ import { parseHost } from './x32/client.js';
 import { channelInput, channelsOnHeadamp } from './x32/patch.js';
 import { diagnose, PROBLEMS, p16Choices, traceChoices } from './troubleshoot.js';
 import { parse } from './ai/parse.js';
+import { PROVIDERS, providerFrom } from './ai/providers.js';
 import { runTool, toolSpecs } from './ai/tools.js';
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { GROUPS, buildSetup } from './setups.js';
@@ -302,6 +303,13 @@ export function createServer(ctx) {
           consoles: ctx.config.consoles,
           companion: ctx.config.companion,
           safety: { foh: limitsFor(ctx.config, 'foh'), mon: limitsFor(ctx.config, 'mon') },
+          // The AI keys themselves never go back to the page.
+          ai: {
+            provider: ctx.config.ai.provider,
+            model: ctx.config.ai.model,
+            hasKey: Object.fromEntries(Object.keys(PROVIDERS).map(k => [k, !!ctx.config.ai.keys[k]])),
+            providers: Object.entries(PROVIDERS).map(([id, p]) => ({ id, label: p.label, defaultModel: p.defaultModel, keyUrl: p.keyUrl }))
+          },
           confirmKinds: CONFIRM_KINDS
         });
       }
@@ -328,6 +336,25 @@ export function createServer(ctx) {
           }
         }
         if (body.safety) ctx.config.safety = cleanSafety(body.safety);
+        if (body.ai) {
+          const a = body.ai;
+          if (a.provider !== undefined) {
+            if (a.provider !== 'none' && !PROVIDERS[a.provider]) return send(res, 400, { error: 'Unknown AI provider' });
+            ctx.config.ai.provider = a.provider;
+          }
+          if (a.model !== undefined) {
+            const m = String(a.model).trim();
+            if (m && !/^[A-Za-z0-9._:\/-]{1,80}$/.test(m)) return send(res, 400, { error: "That model name doesn't look right" });
+            ctx.config.ai.model = m;
+          }
+          for (const [k, v] of Object.entries(a.keys || {})) {
+            if (!(k in PROVIDERS)) continue;
+            // A blank key keeps the saved one; clearKeys removes it.
+            if (v && !/^[\x21-\x7e]{10,200}$/.test(String(v).trim())) return send(res, 400, { error: "That API key doesn't look right" });
+            if (v) ctx.config.ai.keys[k] = String(v).trim();
+          }
+          for (const k of a.clearKeys || []) if (k in PROVIDERS) ctx.config.ai.keys[k] = '';
+        }
         for (const which of ['team']) {
           const pin = body.pins?.[which];
           if (pin) {
@@ -463,6 +490,23 @@ export function createServer(ctx) {
         if (!authorized(req, body)) return denied(res);
         if (lockState().on && body.confirmLive !== true) return send(res, 403, { error: 'The service is on: confirm you checked with whoever is at the desk before undoing.' });
         return send(res, 200, await ctx.applier.undo(m[1], 'team PIN'));
+      }
+
+      /* ---------- the hosted AI (4.3) ---------- */
+      if (route === 'POST /api/ai/test') {
+        const body = await readJson(req);
+        if (!authorized(req, body)) return denied(res);
+        if (!toolLimiter()) return send(res, 429, { error: 'Too many requests; wait a minute.' });
+        let provider;
+        try { provider = providerFrom(ctx.config.ai, ctx.aiOptions); } catch (e) { return send(res, 409, { error: e.message }); }
+        if (!provider) return send(res, 409, { error: 'Pick a provider and save its API key first.' });
+        const started = Date.now();
+        try {
+          const r = await provider.chat({ system: 'Reply with the single word OK.', messages: [{ role: 'user', text: 'Are you there?' }], tools: [], signal: AbortSignal.timeout(20000) });
+          return send(res, 200, { ok: true, provider: provider.name, model: provider.model, reply: String(r.text || '').slice(0, 80), ms: Date.now() - started });
+        } catch (e) {
+          return send(res, 502, { error: e.message });
+        }
       }
 
       /* ---------- unlocking with the team PIN ---------- */

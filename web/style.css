@@ -179,3 +179,4 @@ fieldset.safety legend { padding: 0 6px; font-weight: 600; }
 .pin-dialog h2 { margin: 0 0 4px; }
 .pin-dialog input { width: 100%; box-sizing: border-box; }
 .pin-dialog .form { display: grid; gap: 10px; }
+.form select { background: var(--bg); border: 1px solid var(--edge); border-radius: 8px; padding: 9px 10px; font-size: 16px; color: var(--ink); }

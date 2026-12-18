@@ -14,7 +14,10 @@ const DEFAULTS = {
   // Bitfocus Companion on this Mac, and where the existing Stream Deck buttons are ("page/row/column").
   companion: { url: 'http://127.0.0.1:8000', buttons: { loadSunday: '', englishEars: '', malayalamEars: '', waves: '' } },
   // Per-console safety settings (see src/safety/limits.js): they can only make the bridge stricter.
-  safety: { foh: {}, mon: {} }
+  safety: { foh: {}, mon: {} },
+  // The hosted AI for the Ask tab (phase 4.3): 'none', 'groq' or 'gemini'. Keys are stored here in
+  // plain text (they have to be sent to the provider), in a file only this user can read.
+  ai: { provider: 'none', model: '', keys: { groq: '', gemini: '' } }
 };
 
 export function loadConfig(dir) {
@@ -34,19 +37,24 @@ export function loadConfig(dir) {
       ...saved.companion,
       buttons: { ...DEFAULTS.companion.buttons, ...saved.companion?.buttons }
     },
-    safety: { foh: { ...saved.safety?.foh }, mon: { ...saved.safety?.mon } }
+    safety: { foh: { ...saved.safety?.foh }, mon: { ...saved.safety?.mon } },
+    ai: { ...DEFAULTS.ai, ...saved.ai, keys: { ...DEFAULTS.ai.keys, ...saved.ai?.keys } }
   };
   // Environment overrides, for running against the simulator.
   if (process.env.BRIDGE_FOH_HOST) cfg.consoles.foh.host = process.env.BRIDGE_FOH_HOST;
   if (process.env.BRIDGE_MON_HOST) cfg.consoles.mon.host = process.env.BRIDGE_MON_HOST;
   if (process.env.BRIDGE_PORT) cfg.port = Number(process.env.BRIDGE_PORT);
+  if (process.env.GROQ_API_KEY) cfg.ai.keys.groq = process.env.GROQ_API_KEY;
+  if (process.env.GEMINI_API_KEY) cfg.ai.keys.gemini = process.env.GEMINI_API_KEY;
   return cfg;
 }
 
 export function saveConfig(dir, cfg) {
   fs.mkdirSync(dir, { recursive: true });
-  const { port, consoles, pins, companion, safety } = cfg;
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ port, consoles, pins, companion, safety }, null, 2), { mode: 0o600 });
+  const { port, consoles, pins, companion, safety, ai } = cfg;
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ port, consoles, pins, companion, safety, ai }, null, 2), { mode: 0o600 });
+  fs.chmodSync(file, 0o600); // the mode above only applies when the file is new
 }
 
 export function needsSetup(cfg) {
