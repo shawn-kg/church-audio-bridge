@@ -154,3 +154,18 @@ fieldset.safety { border: 1px solid var(--edge); border-radius: 10px; padding: 1
 fieldset.safety legend { padding: 0 6px; font-weight: 600; }
 .confirm-kinds { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .confirm-kinds .check { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+
+/* Ask */
+.ask-form { display: grid; gap: 10px; margin-top: 10px; }
+.ask-form textarea { width: 100%; box-sizing: border-box; background: var(--bg); border: 1px solid var(--edge); border-radius: 8px; padding: 10px; font: inherit; font-size: 16px; color: var(--ink); resize: vertical; }
+.ask-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.examples { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0 6px; }
+.chip { background: transparent; border: 1px solid var(--edge); border-radius: 999px; color: var(--ink); padding: 6px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+.chip:hover { border-color: var(--accent); }
+.ask-reply h3 { margin: 10px 0 4px; font-size: 15px; }
+.ask-reply ul { margin: 0; padding-left: 20px; }
+#ask-missed li { color: var(--bad); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* Seven tabs don't fit a phone: they wrap instead of pushing the page sideways. */
+.tabs { flex-wrap: wrap; max-width: 100%; box-sizing: border-box; }
+@media (max-width: 520px) { .tab { padding: 7px 10px; } }

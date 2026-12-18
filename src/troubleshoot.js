@@ -23,8 +23,42 @@ export const PROBLEMS = [
   { id: 'room', title: 'Nothing is coming out of the speakers' },
   { id: 'stream', title: 'The livestream has no sound' },
   { id: 'wedge', title: 'A floor wedge is silent', asks: 'wedge' },
-  { id: 'p16', title: 'A P16 is silent, or missing something', asks: 'p16' }
+  { id: 'p16', title: 'A P16 is silent, or missing something', asks: 'p16' },
+  { id: 'trace', title: 'Follow one channel to where it should be heard', asks: 'trace' }
 ];
+
+/** The choices for "Follow one channel": each console's destinations, with names where known. */
+export function traceChoices(consoles) {
+  const busName = (cid, n) => {
+    const ear = cid === 'mon' && Object.values(IN_EARS).find(p => p.bus === n);
+    if (ear) return `${ear.label}'s in-ear`;
+    const w = cid === 'mon' && Object.values(WEDGES).find(x => x.bus === n);
+    if (w) return w.label;
+    const name = isOnline(consoles[cid]) ? consoles[cid].get(`/bus/${two(n)}/config/name`) : '';
+    return name || '';
+  };
+  const dests = {};
+  for (const cid of ['foh', 'mon']) {
+    const list = [{ id: 'main', label: 'Main L/R' }];
+    for (let n = 1; n <= 16; n++) { const nm = busName(cid, n); list.push({ id: `bus:${n}`, label: `Mix bus ${n}${nm ? `: ${nm}` : ''}` }); }
+    if (cid === 'foh') for (let n = 1; n <= 6; n++) list.push({ id: `mtx:${n}`, label: `Matrix ${n}` });
+    if (cid === P16_CONSOLE) for (let n = 1; n <= 16; n++) list.push({ id: `p16:${n}`, label: `P16 channel ${n}` });
+    dests[cid] = list;
+  }
+  return { consoles: [{ id: 'foh', label: 'FOH X32' }, { id: 'mon', label: 'Monitor X32' }], dests };
+}
+
+/** "Follow one channel": the signal-path walk itself, from any channel to any destination. */
+function traceFlow(q, consoles, lastLevel) {
+  if (!['foh', 'mon'].includes(q.console)) throw new Error('Pick a console');
+  const ch = Number(q.channel);
+  if (!Number.isInteger(ch) || ch < 1 || ch > 32) throw new Error('Pick a channel from 1 to 32');
+  const m = String(q.dest || 'main').match(/^(?:main|(bus|mtx|p16):(\d{1,2}))$/);
+  const n = m && Number(m[2]);
+  if (!m || (m[1] && (n < 1 || n > (m[1] === 'mtx' ? 6 : 16))) || (m[1] === 'mtx' && q.console !== 'foh') || (m[1] === 'p16' && q.console !== P16_CONSOLE)) throw new Error('Pick where it should be heard');
+  const dest = m[1] ? { [m[1]]: n } : 'main';
+  return walk(consoles, { console: q.console, channel: ch, dest, lastLevel }).steps;
+}
 
 /** The choices for the P16 question, with what each P16 channel carries right now. */
 export function p16Choices(consoles) {
@@ -267,6 +301,7 @@ export function diagnose(q, consoles, { lastLevel = () => undefined } = {}) {
   else if (q.problem === 'stream') steps = streamFlow(consoles, lastLevel);
   else if (q.problem === 'wedge') steps = wedgeFlow(q.wedge, consoles, lastLevel);
   else if (q.problem === 'p16') steps = p16Flow(q.p16, consoles, lastLevel);
+  else if (q.problem === 'trace') steps = traceFlow(q, consoles, lastLevel);
   else throw new Error('Unknown problem');
   const first = steps.find(s => s.status === 'problem');
   const found = steps.filter(s => s.status === 'problem').length;

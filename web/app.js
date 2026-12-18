@@ -30,7 +30,7 @@
   function showTab(t) {
     tab = t;
     document.querySelectorAll('.tab').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-pressed', b.dataset.tab === t); });
-    for (const id of ['status', 'startup', 'levels', 'troubleshoot', 'history', 'setup']) $(`#tab-${id}`).hidden = id !== t;
+    for (const id of ['status', 'startup', 'levels', 'troubleshoot', 'ask', 'history', 'setup']) $(`#tab-${id}`).hidden = id !== t;
     if (t === 'status') loadChannels();
     if (t === 'startup') loadStartup();
     if (t === 'levels') loadLevels();
@@ -341,13 +341,15 @@
       box.append(b);
     }
   }
-  function pickProblem(p) {
+  /** Open a problem; `preset` is a query to start from (from the Ask tab). */
+  function pickProblem(p, preset) {
     dropTsPlan();
     const ask = $('#ask');
     ask.replaceChildren();
     ask.hidden = !p.asks;
     query = { problem: p.id };
-    if (p.asks) {
+    if (p.asks === 'trace') traceForm(p, preset);
+    else if (p.asks) {
       const options = p.asks === 'channel' ? ts.channels.map(c => [c.n, `${c.n} · ${c.name}`])
         : p.asks === 'person' ? ts.people.map(x => [x.id, x.label])
         : p.asks === 'p16' ? ts.p16.map(x => [x.id, x.label, x.group])
@@ -363,6 +365,7 @@
         if (!groups.has(g)) { const og = document.createElement('optgroup'); og.label = g; groups.set(g, og); sel.append(og); }
         groups.get(g).append(o);
       }
+      if (preset?.[p.asks] !== undefined) sel.value = String(preset[p.asks]);
       ask.append(el('span', 'note', words[1]), sel);
       const run = () => { dropTsPlan(); query = { problem: p.id, [p.asks]: sel.value }; runCheck(); };
       sel.addEventListener('change', run);
@@ -370,6 +373,53 @@
     } else runCheck();
     loadTroubleshoot();
   }
+
+  /** "Follow one channel": console, channel and destination. */
+  function traceForm(p, preset) {
+    const ask = $('#ask');
+    const pick = (label, opts) => {
+      const sel = el('select');
+      sel.setAttribute('aria-label', label);
+      for (const [v, t] of opts) { const o = el('option', null, t); o.value = v; sel.append(o); }
+      return sel;
+    };
+    const con = pick('Console', ts.trace.consoles.map(c => [c.id, c.label]));
+    const chan = el('select');
+    chan.setAttribute('aria-label', 'Channel');
+    const dest = el('select');
+    dest.setAttribute('aria-label', 'Where it should be heard');
+    const fill = () => {
+      const keepCh = chan.value;
+      const keepDest = dest.value;
+      chan.replaceChildren(...ts.channels.map(c => {
+        const o = el('option', null, `${c.n} · ${con.value === 'mon' && c.n === 7 ? 'Booth talkback' : c.name}`);
+        o.value = c.n;
+        return o;
+      }));
+      dest.replaceChildren(...ts.trace.dests[con.value].map(d => { const o = el('option', null, d.label); o.value = d.id; return o; }));
+      if (keepCh) chan.value = keepCh;
+      if ([...dest.options].some(o => o.value === keepDest)) dest.value = keepDest;
+    };
+    if (preset?.console) con.value = preset.console;
+    fill();
+    if (preset?.channel) chan.value = String(preset.channel);
+    if (preset?.dest) dest.value = preset.dest;
+    const run = () => { dropTsPlan(); query = { problem: p.id, console: con.value, channel: Number(chan.value), dest: dest.value }; runCheck(); };
+    con.addEventListener('change', () => { fill(); run(); });
+    chan.addEventListener('change', run);
+    dest.addEventListener('change', run);
+    ask.append(el('span', 'note', 'Follow'), chan, el('span', 'note', 'on the'), con, el('span', 'note', 'to'), dest);
+    run();
+  }
+
+  /** Open the Troubleshoot tab on a check (from the Ask tab). */
+  async function openCheck(q) {
+    showTab('troubleshoot');
+    if (!ts) ts = await api('/api/troubleshoot');
+    const p = ts.problems.find(x => x.id === q.problem);
+    if (p) pickProblem(p, q);
+  }
+
   async function runCheck() {
     clearInterval(tsTimer);
     await check();
@@ -461,6 +511,48 @@
       renderPlan(p, $('#tab-troubleshoot'));
       $('#plan-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
+  });
+
+  /* ---------- ask ---------- */
+  function listInto(box, ul, items) {
+    $(box).hidden = !items?.length;
+    $(ul).replaceChildren(...(items || []).map(t => el('li', null, t)));
+  }
+  document.querySelectorAll('#tab-ask .chip').forEach(b => b.addEventListener('click', () => {
+    $('#ask-text').value = b.textContent;
+    $('#ask-text').focus();
+  }));
+  $('#ask-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target;
+    const msg = $('#ask-msg');
+    msg.className = 'msg';
+    msg.textContent = 'Reading…';
+    $('#ask-reply').hidden = true;
+    if ($('#plan-card').closest('#tab-ask')) { $('#plan-card').hidden = true; $('#result-card').hidden = true; }
+    try {
+      const r = await api('/api/ask', { method: 'POST', body: JSON.stringify({ pin: f.pin.value, text: f.text.value }) });
+      $('#ask-reply').hidden = false;
+      listInto('#ask-got', '#ask-understood', r.understood);
+      listInto('#ask-missed', '#ask-not', [...(r.notUnderstood || []), ...(r.refused || []).map(x => `${x.what}: ${x.reason}`)]);
+      listInto('#ask-same', '#ask-already', (r.alreadySo || []).map(x => `${x.what}: ${x.reason}`));
+      if (r.kind === 'troubleshoot') {
+        msg.textContent = 'Opening the check on the Troubleshoot tab…';
+        f.pin.value = '';
+        openCheck(r.query);
+      } else if (r.kind === 'changes' && r.plan) {
+        msg.textContent = 'Here is the plan. Nothing has changed yet.';
+        f.pin.value = '';
+        afterApply = null;
+        renderPlan(r.plan, $('#tab-ask'));
+        $('#plan-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else if (r.kind === 'changes') {
+        msg.textContent = 'Nothing to change: the consoles already match, or the change was refused.';
+      } else {
+        msg.className = 'msg err';
+        msg.textContent = 'Not sure what to do. Try one of the examples, or use the Levels and Troubleshoot tabs.';
+      }
+    } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
   });
 
   /* ---------- history ---------- */

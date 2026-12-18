@@ -18,6 +18,7 @@ import { CHANNELS, IN_EARS, WEDGES, MATRICES, P16S, AES50_LINK, P16_CONSOLE } fr
 import { busLinks } from '../levels.js';
 
 const two = n => String(n).padStart(2, '0');
+const cap = s => s[0].toUpperCase() + s.slice(1);
 const db = v => (typeof v === 'number' ? (faderToDb(v) === -Infinity ? null : Math.round(faderToDb(v) * 10) / 10) : null);
 const meterDb = v => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
 
@@ -99,7 +100,7 @@ export const TOOLS = [
     kind: 'read',
     description: "Run one of the guided troubleshooting checks, as on the Troubleshoot tab: scan (hidden mutes), channel, inear, room, stream, wedge or p16. Returns the steps, a verdict, console fixes and checks to do by hand.",
     input_schema: obj({
-      problem: { type: 'string', enum: PROBLEMS.map(p => p.id) },
+      problem: { type: 'string', enum: PROBLEMS.filter(p => p.id !== 'trace').map(p => p.id) },
       channel: CHANNEL,
       person: { type: 'string', enum: Object.keys(IN_EARS) },
       wedge: { type: 'string', enum: Object.keys(WEDGES) },
@@ -417,7 +418,7 @@ export function resolveChange(rq, consoles) {
       console: rq.console,
       path,
       value,
-      what: `${CONSOLE_LABEL[rq.console]}: ${describe(path, p => c.get(p))}, ${from} → ${to}${note}`,
+      what: `${cap(CONSOLE_LABEL[rq.console])}: ${describe(path, p => c.get(p))}, ${from} → ${to}${note}`,
       reason: `Asked for: ${rq.reason}`
     }
   };

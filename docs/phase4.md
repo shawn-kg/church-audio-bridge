@@ -13,9 +13,16 @@ Phase 4 lets someone type what they want or what's wrong ("Blue can't hear herse
   - 48V (Troubleshoot can still offer 48V for an input listed as needing it)
   - routing and the patch
   - gate, compressor and inserts
-  - names and scenes
+  - names, colours and scenes, until step 4.6 (below)
 
   It can explain these and say what to do at the desk.
+- **Names, colours and scenes come later (4.6), all three kinds of scene work.** Decided in December 2026, after 4.1:
+  - typed name and colour changes ("call channel 5 Choir", "make the vocals green"): 12 characters at most, the X32's 16 colours;
+  - building a new scene from a description and saving it into a free slot;
+  - recalling a known scene, outside the lock or with an extra confirmation. The bridge can't preview what a scene holds before it loads, and Undo after a recall is partial;
+  - editing the Sunday and ears scenes: the bridge copies the scene to a backup slot first and never deletes one.
+
+  Names live in the scene, so a rename only lasts once the scene is saved. All of it goes through plans, the team PIN and the lock, like every other change.
 - **One PIN.** The team PIN applies every change, including DCAs, main L/R and matrices. There is no override PIN. During the Sunday live-service lock (9 am–1 pm) every change and every undo also needs a tick confirming it was checked with whoever is at the desk.
 - **The per-console safety settings can only make it stricter.** The built-in ceilings stay in the code: faders and sends +5 dB, main and matrices 0 dB, a raise of no more than 10 dB at once. The Settings page can lower these, lock 48V on chosen channels, and ask for the tick box on chosen kinds of change.
 - **No DL16 on Sundays.** FOH channels 1–32 come from the main snake into the console's own inputs; the monitor X32 gets them from FOH over AES50. The bridge reads the patch rather than assuming it, so 48V and gain follow whichever preamp feeds a channel.
@@ -32,10 +39,11 @@ Phase 4 lets someone type what they want or what's wrong ("Blue can't hear herse
 | --- | --- | --- |
 | 4.0 | Groundwork, no AI. One PIN. The bridge mirrors the patch, sources, preamp mapping, gate/compressor, inserts, send taps and output patch (read-only). Per-console safety settings. The signal-path engine (`src/diagnose/path.js`), with Troubleshoot rebuilt on it | Done |
 | 4.1 | The tool layer (`src/ai/tools.js`): read tools and `propose_changes`, which returns a plan instead of writing | Done |
-| 4.2 | The fallback parser, and a diagnose form that uses the engine directly | Next |
-| 4.3 | The LLM provider interface (Groq, Gemini) and the agent loop, with a step limit and a time limit | |
-| 4.4 | The Ask tab: question, answer, proposed plan with Apply | |
+| 4.2 | The fallback parser, the Ask tab running on it, and a diagnose form that uses the engine directly | Done |
+| 4.3 | The LLM provider interface (Groq, Gemini) and the agent loop, with a step limit and a time limit | Next |
+| 4.4 | The Ask tab on the LLM: answers in words as well as plans, with the parser kept as the fallback | |
 | 4.5 | First check at church: compare the patch, gate and tap readings with the desks; a small asked-for change outside a service, then Undo | |
+| 4.6 | Names, colours and scenes (see Decisions) | |
 
 ## The tools (4.1)
 
@@ -61,6 +69,22 @@ Phase 4 lets someone type what they want or what's wrong ("Blue can't hear herse
 There is no way to say EQ, gain, 48V, routing or processing. A relative change is worked out from the current level and rounded to the console's steps. A send to the even bus of a stereo pair goes to the odd bus. The monitor X32's channel 7 (booth talkback) is refused. The safety rules now refuse it too, whoever asks. Changes that are already so are reported, not planned.
 
 For testing, the same tools are reachable at `GET /api/tools` and `POST /api/tools/<name>` `{pin, input}`. These need the team PIN and are limited to 60 calls a minute.
+
+## The fallback parser and the Ask tab (4.2)
+
+`src/ai/parse.js` reads a request with no AI. It knows the church's words for things (the pastor, Red, keys, aux keys, Malayalam keys, the click, the SPD, Spotify, drums and each drum, talkbacks, room mics), channel numbers and ranges, DCAs, buses, matrices, mute groups and main.
+
+- **Where:** "in Red's ears", "Joji's mix", "for Green", "left wedge", "the wedges" mean sends on the monitor X32. "In the room", or nothing said, means the FOH X32. The place carries across the sentence until another is named: "In Red's ears: more keys, less bass" is two sends into bus 5.
+- **What:** mute, unmute, on/off, take out, bring back; up, down, more, less, by a number of dB (3 if none is given, 2 for "a little", 6 for "a lot"); "to −5 dB". For a mute group, "on" mutes.
+- **A mix with nothing named** ("Joji's in-ear up 2") changes the mix's master.
+- **Problems** become a Troubleshoot check: "Blue can't hear herself" is the in-ear check; "Joji can't hear the keys" follows channel 17 into Joji's mix; the stream, the speakers, a wedge, a P16 (a whole one or one channel), "what's muted?".
+- **It never guesses.** "More keys in my ears" asks whose mix, rather than changing the room. EQ, gain, 48V, gates and routing are answered with why not; names, colours and scenes with "later". The booth talkback is refused.
+
+What it understands goes to `propose_changes` like any other caller, so the rules, team PIN, lock, read-back and Undo are the same.
+
+The **Ask** tab (`POST /api/ask {pin, text}`) needs the team PIN and shares the tools' limit of 60 a minute. It shows what was understood and what wasn't, then either the plan card (Apply needs the PIN again) or opens the right check on Troubleshoot. In 4.4 the LLM takes over the reading and the parser becomes the fallback.
+
+**Follow one channel** on Troubleshoot runs the signal-path engine directly: pick a channel, a console and where it should be heard (main, a mix bus, a FOH matrix or a P16 channel). Its fixes go through the same Fix it card.
 
 ## The signal-path engine
 

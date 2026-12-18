@@ -1,0 +1,273 @@
+// The fallback parser (phase 4.2): plain English to the assistant's tools, with no AI.
+// It is used when no LLM is set up or the LLM can't be reached, and it only knows the
+// common asks: faders, mutes and sends, and the guided troubleshooting checks.
+//
+//   "mute channel 8"                         → FOH ch 8 muted
+//   "keys up 3 and bass down 2"              → FOH faders, relative
+//   "in Red's ears: more keys, less bass"    → monitor X32 sends from ch 17/18 and 23 to bus 5
+//   "Joji's in-ear up 2"                     → monitor X32 bus 2 master
+//   "left wedge: take out the click"         → monitor X32 send from ch 4 to bus 11 off
+//   "Blue can't hear herself"                → the in-ear check for Blue
+//
+// It never builds a console path itself: what it understands goes to propose_changes (or
+// troubleshoot) like any other caller, so the same checks, rules, PIN and read-back apply.
+import { IN_EARS, WEDGES, P16S } from '../knowledge/setup.js';
+
+/** Things on stage, by the words people use for them. Longest phrases are matched first. */
+const THINGS = [
+  [['malayalam keys', 'malayalam keyboard', 'malayalam'], { label: 'Malayalam keys', ch: [31, 32] }],
+  [['aux keys', 'aux keyboard', 'second keys'], { label: 'Aux keys', ch: [21, 22] }],
+  [['booth talkback', 'booth mic'], { label: 'Booth talkback', booth: true }],
+  [['main talkback'], { label: 'Main talkback', ch: [1] }],
+  [['band talkback'], { label: 'Band talkback', ch: [2] }],
+  [['drum talkback', 'drums talkback'], { label: 'Drum talkback', ch: [3] }],
+  [['talkbacks', 'talkback'], { label: 'Talkbacks', ch: [1, 2, 3] }],
+  [['room mics', 'room mic', 'audience mics'], { label: 'Room mics', ch: [5, 6] }],
+  [['snare top'], { label: 'Snare top', ch: [25] }],
+  [['snare bottom'], { label: 'Snare bottom', ch: [26] }],
+  [['snare'], { label: 'Snare', ch: [25, 26] }],
+  [['hi tom', 'high tom', 'rack tom'], { label: 'Hi tom', ch: [27] }],
+  [['low tom', 'floor tom'], { label: 'Low tom', ch: [28] }],
+  [['toms'], { label: 'Toms', ch: [27, 28] }],
+  [['overheads', 'overhead', 'cymbals'], { label: 'Overheads', ch: [29, 30] }],
+  [['kick drum', 'kick', 'bass drum'], { label: 'Kick', ch: [24] }],
+  [['drums', 'drum kit', 'kit'], { label: 'Drums', ch: [24, 25, 26, 27, 28, 29, 30] }],
+  [['bass guitar', 'bass'], { label: 'Bass', ch: [23] }],
+  [['electric guitar', 'electric', 'guitar'], { label: 'Electric guitar', ch: [19, 20] }],
+  [['keyboard', 'keys', 'piano'], { label: 'Keys', ch: [17, 18] }],
+  [['click track', 'click', 'metronome'], { label: 'Click', ch: [4] }],
+  [['spd', 'sample pad', 'pad'], { label: 'SPD', ch: [7] }],
+  [['wireless 1', 'pastor', 'purple mic', 'purple'], { label: 'Wireless 1, pastor', ch: [8] }],
+  [['wireless 2', 'white mic', 'white'], { label: 'Wireless 2', ch: [9] }],
+  [['wireless 3', 'gray mic', 'grey mic', 'gray', 'grey'], { label: 'Wireless 3', ch: [10] }],
+  [['wireless 4'], { label: 'Wireless 4', ch: [11] }],
+  [['spotify', 'background music', 'walk-in music'], { label: 'Spotify', auxin: [5, 6] }],
+  ...Object.entries(IN_EARS).map(([id, p]) => [[id, `${id} mic`, `${id} vocal`], { label: p.label, ch: [p.channel] }])
+].flatMap(([words, t]) => words.map(w => [w, t])).sort((a, b) => b[0].length - a[0].length);
+
+const PEOPLE = Object.keys(IN_EARS).join('|');
+const EARS = "(?:in[- ]?ears?|ears?|iems?|mix|monitors?|pack)";
+const NUM = '([+-]?\\d+(?:\\.\\d+)?)';
+
+const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const THING_RE = new RegExp(`\\b(${THINGS.map(([w]) => esc(w)).join('|')})\\b`, 'g');
+
+/** Where a clause's changes go: FOH (the room) or a mix on the monitor X32. */
+function contextOf(s) {
+  let m = s.match(new RegExp(`\\b(?:in |into |to |for )?(${PEOPLE})(?:'s|s|’s)? ${EARS}\\b`));
+  if (!m) m = s.match(new RegExp(`\\b(?:in|into|for) (${PEOPLE})(?:'s|’s)\\b`));
+  if (!m) m = s.match(new RegExp(`\\bfor (${PEOPLE})\\b(?! ${EARS})`));
+  if (m) {
+    const p = IN_EARS[m[1]];
+    return { ctx: { console: 'mon', bus: p.bus, label: `${p.label}'s in-ear` }, rest: s.replace(m[0], ' ') };
+  }
+  m = s.match(/\b(?:in |into |to |on )?(?:the )?(left|right) (?:floor )?(?:wedge|monitor)s?\b/);
+  if (m) {
+    const w = WEDGES[m[1]];
+    return { ctx: { console: 'mon', bus: w.bus, label: w.label }, rest: s.replace(m[0], ' ') };
+  }
+  m = s.match(/\b(?:in |into |to |on )?(?:the )?(?:floor )?wedges\b/);
+  if (m) return { ctx: { console: 'mon', bus: [WEDGES.left.bus, WEDGES.right.bus], label: 'the wedges' }, rest: s.replace(m[0], ' ') };
+  m = s.match(/\b(?:in |on |for )?(?:the )?(?:room|house|front of house|foh|main mix|mains|pa|speakers)\b/);
+  if (m) return { ctx: { console: 'foh', label: 'the room' }, rest: s.replace(m[0], ' ') };
+  m = s.match(new RegExp(`\\bmonitor (?:x32 )?(?:bus|mix) (\\d{1,2})\\b`));
+  if (m && +m[1] >= 1 && +m[1] <= 16) return { ctx: { console: 'mon', bus: +m[1], label: `monitor mix ${m[1]}` }, rest: s.replace(m[0], ' ') };
+  return { ctx: null, rest: s };
+}
+
+/** What a clause acts on: named things, channel numbers, DCAs, buses, matrices, main. */
+function targetsOf(s) {
+  const out = [];
+  let rest = s;
+  const take = (re, f) => { rest = rest.replace(re, (...a) => { const t = f(...a); if (t) out.push(t); return ' '; }); };
+  take(/\b(?:channels?|ch\.?) ?(\d{1,2})(?: ?(?:and|&|-|to) ?(\d{1,2}))?\b/g, (_, a, b) => {
+    const from = +a;
+    const to = b ? +b : from;
+    if (from < 1 || to > 32 || to < from || to - from > 31) return { bad: `channel ${a}${b ? `-${b}` : ''}` };
+    const ch = [];
+    for (let n = from; n <= to; n++) ch.push(n);
+    return { label: ch.length > 1 ? `Channels ${from}-${to}` : `Channel ${from}`, ch };
+  });
+  take(/\baux ?in(?:put)? ?([1-8])\b/g, (_, n) => ({ label: `Aux in ${n}`, auxin: [+n] }));
+  take(/\bdca ?(\d)\b/g, (_, n) => (+n >= 1 && +n <= 8 ? { label: `DCA ${n}`, dca: +n } : { bad: `DCA ${n}` }));
+  take(/\bmute group ?(\d)\b/g, (_, n) => (+n >= 1 && +n <= 6 ? { label: `Mute group ${n}`, muteGroup: +n } : { bad: `mute group ${n}` }));
+  take(/\b(?:matrix|mtx) ?(\d)\b/g, (_, n) => (+n >= 1 && +n <= 6 ? { label: `Matrix ${n}`, mtx: +n } : { bad: `matrix ${n}` }));
+  take(/\b(?:bus|mix) ?(\d{1,2})\b/g, (_, n) => (+n >= 1 && +n <= 16 ? { label: `Bus ${n}`, bus: +n } : { bad: `bus ${n}` }));
+  take(/\b(?:main (?:l\/?r|left right|fader|mix|out)|master fader|the master|main(?! talkback))\b/g, () => ({ label: 'Main L/R', main: true }));
+  rest = rest.replace(THING_RE, w => { out.push(THINGS.find(([x]) => x === w)[1]); return ' '; });
+  return { targets: out, rest };
+}
+
+/** What to do: mute, unmute, a relative change or an absolute level. */
+function actionOf(s) {
+  const amount = () => {
+    const m = s.match(new RegExp(`${NUM} ?(?:db|decibels?)?`));
+    if (m) return Math.abs(+m[1]);
+    if (/\b(?:a (?:little|bit|touch|tad)|slightly|a hair)\b/.test(s)) return 2;
+    if (/\b(?:a lot|lots|way|much)\b/.test(s)) return 6;
+    return 3;
+  };
+  let m = s.match(new RegExp(`\\b(?:to|at) ${NUM} ?(?:db|decibels?)?\\b`)) || s.match(new RegExp(`\\b(?:set|put)\\b.*?${NUM} ?(?:db|decibels?)`));
+  if (m && !/\b(?:up|down|by)\b/.test(s)) return { set: +m[1] };
+  m = s.match(/(?:^|\s)([+-]\d+(?:\.\d+)?) ?(?:db)?\b/);
+  if (m) return { change: +m[1] };
+  const hasAmount = new RegExp(`\\d ?(?:db|decibels?)\\b|\\bby \\d`).test(s);
+  const up = /\b(?:up|more|louder|raise|boost|increase|turn up|bring up|push|higher|add)\b/;
+  const down = /\b(?:down|less|quieter|softer|lower|reduce|decrease|turn down|bring down|pull|cut|drop)\b/;
+  if (hasAmount && up.test(s) && !/\b(?:down|less|lower|cut|drop)\b/.test(s)) return { change: amount() };
+  if (hasAmount && down.test(s)) return { change: -amount() };
+  // "on" and "off" say the opposite for a mute group (on = muting), so they're marked.
+  if (/\bun-?mute\b/.test(s)) return { unmute: true };
+  if (/\bmute\b/.test(s) && !/\bmute group\b/.test(s)) return { mute: true };
+  if (/\b(?:turn on|switch on|engage|enable)\b|\bon$/.test(s)) return { unmute: true, onOff: 'on' };
+  if (/\b(?:turn off|switch off|disengage|disable)\b|\boff$/.test(s)) return { mute: true, onOff: 'off' };
+  if (/\b(?:bring back|put back)\b/.test(s) || /\badd\b/.test(s) && !hasAmount) return { unmute: true };
+  if (/\b(?:kill|take out|take away|remove|silence)\b/.test(s) || /\b(?:cut|drop)\b/.test(s) && !hasAmount) return { mute: true };
+  if (up.test(s)) return { change: amount() };
+  if (down.test(s)) return { change: -amount() };
+  return null;
+}
+
+/** What the bridge never changes, and what is planned for later. */
+const NOT_HERE = [
+  [/\b(?:eq|equali[sz]e|equali[sz]er|treble|bass boost|high ?pass|low ?cut)\b/, 'EQ is never changed by the bridge; do it at the desk.'],
+  [/\b(?:gain|trim|preamp|phantom|48 ?v)\b/, 'Preamp gain and 48V are never changed by the bridge; do it at the desk.'],
+  [/\b(?:gate|compressor|comp|insert|reverb|delay|effects?|fx)\b/, 'Gates, compressors, inserts and effects are never changed by the bridge.'],
+  [/\b(?:route|routing|patch|repatch)\b/, 'Routing is never changed by the bridge.'],
+  [/\b(?:rename|name|colou?r)\b/, 'Channel names and colours come in a later phase.'],
+  [/\b(?:scene|snapshot|recall)\b/, 'Scenes come in a later phase; use the Stream Deck buttons for now.']
+];
+
+const say = n => `${n > 0 ? '+' : ''}${n} dB`;
+
+/** One target and action in a context → propose_changes items, plus a line saying what was understood. */
+function toChanges(t, a, ctx, clause) {
+  if (t.booth) return { error: "The booth talkback (monitor X32 channel 7) is never changed by the bridge." };
+  const items = [];
+  const reason = clause.trim().replace(/\s+/g, ' ').slice(0, 160);
+  const level = a.set !== undefined ? { value_db: a.set } : a.change !== undefined ? { change_db: a.change } : null;
+  if (t.muteGroup && a.onOff) a = a.onOff === 'on' ? { mute: true } : { unmute: true };
+  const what = t.muteGroup ? (a.mute ? 'turn on (muting)' : 'turn off') : a.mute ? 'mute' : a.unmute ? 'unmute' : a.set !== undefined ? `set to ${a.set} dB` : say(a.change);
+  if (ctx?.console === 'mon' && (t.ch || t.auxin)) {
+    // A send into a monitor mix.
+    const buses = Array.isArray(ctx.bus) ? ctx.bus : [ctx.bus];
+    const setting = a.mute ? 'send_off' : a.unmute ? 'send_on' : 'send_level';
+    if (t.auxin) return { error: `${t.label} isn't sent to the monitor mixes from here.` };
+    for (const bus of buses) for (const n of t.ch) items.push({ console: 'mon', target: `ch/${n}`, setting, bus, ...(setting === 'send_level' ? level : {}), reason });
+    const verb = a.mute ? 'take out of' : a.unmute ? 'put into' : `${what} in`;
+    return { items, line: `${t.label} (ch ${t.ch.join(', ')}): ${verb} ${ctx.label}` };
+  }
+  if (ctx?.console === 'mon' && !t.dca && !t.muteGroup && !t.mtx && !t.main && !t.bus) return { error: `Couldn't tell what to change in ${ctx.label}.` };
+  if (t.muteGroup && a.onOff) a = a.onOff === 'on' ? { mute: true } : { unmute: true };
+  const cid = t.self ? 'mon' : 'foh';
+  const setting = a.mute ? 'mute' : a.unmute ? 'unmute' : 'fader';
+  if (t.muteGroup && setting === 'fader') return { error: `${t.label} can only be turned on or off.` };
+  const where = cid === 'mon' ? 'monitor X32' : ctx?.console === 'mon' ? 'monitor X32' : 'FOH X32';
+  const con = where === 'monitor X32' ? 'mon' : 'foh';
+  const targets = t.ch ? t.ch.map(n => `ch/${n}`) : t.auxin ? t.auxin.map(n => `auxin/${n}`) : t.dca ? [`dca/${t.dca}`] : t.muteGroup ? [`mute_group/${t.muteGroup}`] : t.mtx ? [`mtx/${t.mtx}`] : t.bus ? [`bus/${t.bus}`] : ['main'];
+  for (const target of targets) items.push({ console: con, target, setting, ...(setting === 'fader' ? level : {}), reason });
+  return { items, line: `${t.label}${t.ch ? ` (ch ${t.ch.join(', ')})` : ''} on the ${where}: ${what}` };
+}
+
+/** Problems people describe → a guided check. */
+function problemOf(s) {
+  const trouble = /\b(?:can'?t hear|cannot hear|can not hear|no sound|not working|isn'?t working|doesn'?t work|silent|nothing (?:is |was )?(?:from|in|out of|coming)|not coming|no audio|dead|missing|cutting out|gone)\b/;
+  if (/\b(?:hidden mutes?|what'?s muted|anything muted|is something muted|scan)\b/.test(s)) return { query: { problem: 'scan' }, line: 'Check for hidden mutes' };
+  if (!trouble.test(s)) return null;
+  if (/\bp16s?\b|\bpersonal mixers?\b/.test(s)) {
+    const who = Object.entries(P16S).find(([id, p]) => s.includes(p.label.toLowerCase()) || s.includes(id.toLowerCase()));
+    const slot = s.match(/\bp16 (?:channel|ch|slot) ?(\d{1,2})\b/);
+    if (slot && +slot[1] >= 1 && +slot[1] <= 16) return { query: { problem: 'p16', p16: `slot:${+slot[1]}` }, line: `P16 channel ${+slot[1]}` };
+    if (who) return { query: { problem: 'p16', p16: `player:${who[0]}` }, line: `The ${who[1].label} P16` };
+    return { query: { problem: 'p16', p16: 'all' }, line: 'The P16s' };
+  }
+  const w = s.match(/\b(left|right) (?:floor )?(?:wedge|monitor)\b/);
+  if (w) return { query: { problem: 'wedge', wedge: w[1] }, line: `The ${w[1]} wedge` };
+  if (/\bwedges?\b/.test(s)) return { query: { problem: 'wedge', wedge: 'left' }, line: 'The left wedge (pick the right one on the Troubleshoot tab if needed)' };
+  if (/\b(?:stream|livestream|live stream|online|youtube|facebook)\b/.test(s)) return { query: { problem: 'stream' }, line: 'The livestream' };
+  const person = s.match(new RegExp(`\\b(${PEOPLE})\\b`));
+  if (person && (new RegExp(`\\b(?:${EARS}|herself|himself|themselves|themself|their (?:own )?voice|her voice|his voice|hear)\\b`)).test(s) && /\bhear\b|\bear|\biem|\bmix|\bmonitor|\bpack/.test(s)) {
+    const p = IN_EARS[person[1]];
+    // "Joji can't hear the keys": follow that channel into Joji's mix.
+    const other = targetsOf(s.replace(new RegExp(`\\b${person[1]}\\b`, 'g'), ' ')).targets.find(t => t.ch && !t.ch.includes(p.channel));
+    if (other) return { query: { problem: 'trace', console: 'mon', channel: other.ch[0], dest: `bus:${p.bus}` }, line: `${other.label} (channel ${other.ch[0]}) into ${p.label}'s in-ear (monitor mix ${p.bus})` };
+    return { query: { problem: 'inear', person: person[1] }, line: `${p.label}'s in-ear` };
+  }
+  const { targets } = targetsOf(s);
+  const ch = targets.find(t => t.ch);
+  if (ch) return { query: { problem: 'channel', channel: ch.ch[0] }, line: `${ch.label} in the room (channel ${ch.ch[0]})` };
+  if (/\b(?:speakers?|pa|room|house|anything|everything|nothing|all sound|the sound)\b/.test(s)) return { query: { problem: 'room' }, line: 'Nothing from the speakers' };
+  return null;
+}
+
+/**
+ * Read one request.
+ * @param {string} text
+ * @returns {{kind: 'changes', title: string, input: object, understood: string[], notUnderstood: string[]}
+ *   | {kind: 'troubleshoot', query: object, understood: string[], notUnderstood: string[]}
+ *   | {kind: 'unknown', understood: string[], notUnderstood: string[]}}
+ */
+export function parse(text) {
+  const raw = String(text || '').slice(0, 500);
+  const s0 = raw.toLowerCase().replace(/[“”]/g, '"').replace(/’/g, "'").replace(/\s+/g, ' ').trim();
+  const help = { kind: 'unknown', understood: [], notUnderstood: s0 ? [raw.trim()] : [] };
+  if (!s0) return help;
+
+  for (const [re, why] of NOT_HERE) if (re.test(s0)) return { kind: 'unknown', understood: [], notUnderstood: [why] };
+
+  const problem = problemOf(s0);
+  if (problem) return { kind: 'troubleshoot', query: problem.query, understood: [problem.line], notUnderstood: [] };
+
+  // Clauses: "in Red's ears: keys up 3, bass down 2 and mute the click".
+  const parts = s0.split(/\s*(?:[;,.!?]|:(?!\d)|\band then\b|\bthen\b|\balso\b|\band\b|&)\s*/).filter(Boolean);
+  const items = [];
+  const understood = [];
+  const notUnderstood = [];
+  let ctx = null;
+  let waiting = []; // things named before their action: "keys and bass up 3"
+  for (const part of parts) {
+    const c = contextOf(part);
+    if (c.ctx) ctx = c.ctx;
+    // "in my ears", "the monitors": a mix, but not whose. Never guess the room instead.
+    if (!c.ctx && new RegExp(`\\b(?:${EARS.slice(3, -1)}|wedges?)\\b`).test(c.rest) && !/\bmain mix\b/.test(c.rest)) {
+      notUnderstood.push(`${part}: whose mix? Say whose in-ear (Red, Green, Blue, Yellow, Joji) or which wedge.`);
+      ctx = null;
+      waiting = [];
+      continue;
+    }
+    const { targets, rest } = targetsOf(c.rest);
+    const bad = targets.filter(t => t.bad);
+    for (const b of bad) notUnderstood.push(`${b.bad} (there's no such ${b.bad.split(' ')[0]})`);
+    let good = targets.filter(t => !t.bad);
+    const a = actionOf(rest);
+    if (!a) {
+      if (good.length) waiting.push(...good);
+      else if (!c.ctx && rest.trim()) notUnderstood.push(part);
+      continue;
+    }
+    good = [...waiting, ...good];
+    waiting = [];
+    // "Red's in-ear up 2": no thing named, so the mix itself.
+    if (!good.length && ctx?.console === 'mon') {
+      const buses = Array.isArray(ctx.bus) ? ctx.bus : [ctx.bus];
+      for (const bus of buses) {
+        const r = toChanges({ label: `Bus ${bus}`, bus, self: true }, a, ctx, raw);
+        items.push(...r.items);
+      }
+      understood.push(`${ctx.label[0].toUpperCase() + ctx.label.slice(1)} (the whole mix): ${a.mute ? 'mute' : a.unmute ? 'unmute' : a.set !== undefined ? `set to ${a.set} dB` : say(a.change)}`);
+      continue;
+    }
+    if (!good.length) { if (!bad.length) notUnderstood.push(part); continue; }
+    for (const t of good) {
+      const r = toChanges(t, a, ctx, raw);
+      if (r.error) { notUnderstood.push(r.error); continue; }
+      items.push(...r.items);
+      understood.push(r.line);
+    }
+  }
+  for (const t of waiting) notUnderstood.push(`${t.label}: what should happen to it?`);
+  if (!items.length) return { ...help, understood, notUnderstood: notUnderstood.length ? notUnderstood : [raw.trim()] };
+  if (items.length > 40) return { kind: 'unknown', understood: [], notUnderstood: ['That is more than 40 changes at once; ask for fewer.'] };
+  const title = raw.trim().replace(/\s+/g, ' ').slice(0, 70);
+  return { kind: 'changes', title, input: { title, changes: items }, understood, notUnderstood };
+}

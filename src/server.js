@@ -10,7 +10,8 @@ import { hashPin, checkPin, saveConfig, needsSetup } from './config.js';
 import { discover } from './x32/discover.js';
 import { parseHost } from './x32/client.js';
 import { channelInput, channelsOnHeadamp } from './x32/patch.js';
-import { diagnose, PROBLEMS, p16Choices } from './troubleshoot.js';
+import { diagnose, PROBLEMS, p16Choices, traceChoices } from './troubleshoot.js';
+import { parse } from './ai/parse.js';
 import { runTool, toolSpecs } from './ai/tools.js';
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { GROUPS, buildSetup } from './setups.js';
@@ -241,7 +242,8 @@ export function createServer(ctx) {
           channels: Object.entries(CHANNELS).map(([n, c]) => ({ n: Number(n), name: c.name })),
           people: Object.entries(IN_EARS).map(([id, p]) => ({ id, label: p.label })),
           wedges: Object.entries(WEDGES).map(([id, w]) => ({ id, label: w.label })),
-          p16: p16Choices({ foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') })
+          p16: p16Choices({ foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') }),
+          trace: traceChoices({ foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') })
         });
       }
 
@@ -377,6 +379,26 @@ export function createServer(ctx) {
         if (!toolLimiter()) return send(res, 429, { error: 'Too many requests; wait a minute.' });
         const r = runTool(m[1], body.input || {}, toolCtx());
         return send(res, r.ok ? 200 : 400, r.ok ? r.result : { error: r.error });
+      }
+
+      // The Ask box. For now the fallback parser reads the request (4.2); the LLM comes in 4.3/4.4.
+      // Whatever it understands goes through propose_changes or troubleshoot like any other caller.
+      if (route === 'POST /api/ask') {
+        const body = await readJson(req);
+        if (!checkPin(body.pin, ctx.config.pins.team)) return send(res, 403, { error: 'Wrong team PIN' });
+        if (!toolLimiter()) return send(res, 429, { error: 'Too many requests; wait a minute.' });
+        const text = String(body.text || '').trim();
+        if (!text) return send(res, 400, { error: 'Type what you want.' });
+        if (text.length > 500) return send(res, 400, { error: 'Keep it under 500 characters.' });
+        const p = parse(text);
+        const out = { kind: p.kind, understood: p.understood, notUnderstood: p.notUnderstood, by: 'parser' };
+        if (p.kind === 'troubleshoot') return send(res, 200, { ...out, query: p.query });
+        if (p.kind !== 'changes') return send(res, 200, out);
+        let plan = null;
+        const tc = toolCtx();
+        const r = runTool('propose_changes', p.input, { ...tc, propose: setup => (plan = tc.propose(setup)) });
+        if (!r.ok) return send(res, 200, { ...out, kind: 'unknown', notUnderstood: [...out.notUnderstood, r.error] });
+        return send(res, 200, { ...out, plan, refused: plan ? [] : r.result.refused, alreadySo: r.result.already_so });
       }
 
       m = url.pathname.match(/^\/api\/plans\/([a-f0-9]+)\/apply$/);

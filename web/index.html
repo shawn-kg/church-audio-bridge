@@ -10,13 +10,14 @@
 <header class="top">
   <div>
     <h1>Audio bridge</h1>
-    <p class="sub">Live view of both X32s. Changes only happen from Start up, Levels and Troubleshoot fixes, after you check the plan and enter the team PIN.</p>
+    <p class="sub">Live view of both X32s. Changes only happen from Start up, Levels, Troubleshoot fixes and Ask, after you check the plan and enter the team PIN.</p>
   </div>
   <nav class="tabs" aria-label="Sections">
     <button data-tab="status" class="tab on" aria-pressed="true">Status</button>
     <button data-tab="startup" class="tab" aria-pressed="false">Start up</button>
     <button data-tab="levels" class="tab" aria-pressed="false">Levels</button>
     <button data-tab="troubleshoot" class="tab" aria-pressed="false">Troubleshoot</button>
+    <button data-tab="ask" class="tab" aria-pressed="false">Ask</button>
     <button data-tab="history" class="tab" aria-pressed="false">History</button>
     <button data-tab="setup" class="tab" aria-pressed="false">Settings</button>
   </nav>
@@ -143,6 +144,38 @@
       <ol id="steps" class="steps"></ol>
       <p class="note">Rechecks every 2 seconds while this tab is open.</p>
     </div>
+  </section>
+
+  <section id="tab-ask" class="panel-tab" hidden>
+    <div class="card">
+      <h2>Ask</h2>
+      <p class="note">Type what you want in plain words. The bridge turns it into a plan to review, or runs the right check. Nothing changes until you review the plan and press Apply with the team PIN. It understands faders, mutes and sends, and problems like "Blue can't hear herself". EQ, gain, 48V and routing stay on the desk.</p>
+      <form id="ask-form" class="form ask-form">
+        <label for="ask-text" class="sr">What do you want?</label>
+        <textarea id="ask-text" name="text" rows="2" maxlength="500" placeholder="In Red's ears: more keys, less bass" required></textarea>
+        <div class="ask-row">
+          <label>Team PIN <input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label>
+          <button class="btn primary" type="submit">Ask</button>
+        </div>
+      </form>
+      <div class="examples" aria-label="Examples">
+        <span class="note">Try:</span>
+        <button type="button" class="chip">Mute channel 8</button>
+        <button type="button" class="chip">In Red's ears: more keys, less bass</button>
+        <button type="button" class="chip">Joji's in-ear up 2</button>
+        <button type="button" class="chip">Left wedge: take out the click</button>
+        <button type="button" class="chip">Spotify off</button>
+        <button type="button" class="chip">Blue can't hear herself</button>
+        <button type="button" class="chip">Joji can't hear the keys</button>
+      </div>
+      <p id="ask-msg" class="msg" role="status"></p>
+      <div id="ask-reply" class="ask-reply" hidden>
+        <div id="ask-got" hidden><h3>Understood</h3><ul id="ask-understood"></ul></div>
+        <div id="ask-missed" hidden><h3>Not understood</h3><ul id="ask-not"></ul></div>
+        <div id="ask-same" hidden><h3>Already so</h3><ul id="ask-already"></ul></div>
+      </div>
+    </div>
+    <div class="plan-anchor" hidden></div>
   </section>
 
   <section id="tab-history" class="panel-tab" hidden>
