@@ -136,6 +136,8 @@ Done in December 2026, against the simulator. At church, check the scene list ag
 
 **From the Ask box:** "recall scene 3 on the FOH", "load the Sunday Malayalam scene" (found by name; if more than one matches, it asks which), "save the monitor scene as Youth night", and with the AI, a new scene from a description: the AI proposes the mutes, faders and names, with `save_scene` to save them into an empty slot in the same plan. The AI's tools are `get_scenes`, `propose_scene` and the name, colour and `save_scene` parts of `propose_changes`.
 
+**Both consoles in one request.** One request makes one plan, with one tick box and one Apply, even when it covers both desks. The AI puts every change for both consoles in one `propose_changes` call (with `save_scenes`, one per console, to save both), and every scene step in one `propose_scene` call (`scenes`: up to 4 steps, one recall per console). The simple reader understands "on both" (also "both desks", "FOH and monitors"): "name channel 12 Choir on both consoles", "make the keys blue on both desks", "recall scene 1 on both desks" (a name is looked up on each desk; scene numbers can differ), "save both consoles as Youth night". A plan can't hold a recall and other changes: the safety checks compare each change with the console's current values, which a recall replaces. Recall first, then ask for the changes.
+
 **Not checked on a real X32 yet** (step 4.5): that `/save`, `/load` and `/copy` answer with `,si scene 1` as the OSC documentation says, that `/copy` onto a slot that was just backed up behaves (Undo uses it), and what a recall reports through `/xremote` (the bridge reads everything again afterwards, so it doesn't depend on that).
 
 ## The signal-path engine

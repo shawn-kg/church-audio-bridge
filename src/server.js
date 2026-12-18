@@ -544,17 +544,32 @@ export function createServer(ctx) {
           const consoles = { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') };
           const ask = why => send(res, 200, { ...out, kind: 'unknown', notUnderstood: [why] });
           const conLabel = id => (id === 'mon' ? 'monitor X32' : 'FOH X32');
-          let input = { console: sc.console, action: sc.action, slot: sc.slot, name: sc.name, reason: text.slice(0, 160) };
+          const which = sc.console === 'both' ? ['foh', 'mon'] : sc.console ? [sc.console] : null;
+          let steps;
           if (sc.action === 'recall') {
-            const found = findScenes(consoles, { console: sc.console, slot: sc.slot, name: sc.name });
-            if (!found.length) return ask(`No scene ${sc.slot !== undefined ? sc.slot : `called "${sc.name}"`}${sc.console ? ` on the ${conLabel(sc.console)}` : ''}. The Start up tab lists the scenes.`);
-            if (found.length > 1) return ask(`Which one? ${found.slice(0, 6).map(f => `${conLabel(f.console)} scene ${f.slot} "${f.name}"`).join('; ')}. Say the console and the number.`);
-            input = { console: found[0].console, action: 'recall', slot: found[0].slot, reason: input.reason };
-            out.understood = [`Recall ${conLabel(found[0].console)} scene ${found[0].slot} "${found[0].name}"`];
+            if (which) {
+              // One scene per console named: on both, the same name is looked up on each desk.
+              steps = [];
+              for (const cid of which) {
+                const found = findScenes(consoles, { console: cid, slot: sc.slot, name: sc.name });
+                if (!found.length) return ask(`No scene ${sc.slot !== undefined ? sc.slot : `called "${sc.name}"`} on the ${conLabel(cid)}. The Start up tab lists the scenes.`);
+                if (found.length > 1) return ask(`Which one on the ${conLabel(cid)}? ${found.slice(0, 6).map(f => `scene ${f.slot} "${f.name}"`).join('; ')}. Say the number.`);
+                steps.push({ console: cid, action: 'recall', slot: found[0].slot, label: found[0].name });
+              }
+            } else {
+              const found = findScenes(consoles, { slot: sc.slot, name: sc.name });
+              if (!found.length) return ask(`No scene ${sc.slot !== undefined ? sc.slot : `called "${sc.name}"`}. The Start up tab lists the scenes.`);
+              if (found.length > 1) return ask(`Which one? ${found.slice(0, 6).map(f => `${conLabel(f.console)} scene ${f.slot} "${f.name}"`).join('; ')}. Say the console (or "on both") and the number.`);
+              steps = [{ console: found[0].console, action: 'recall', slot: found[0].slot, label: found[0].name }];
+            }
+            out.understood = steps.map(st => `Recall ${conLabel(st.console)} scene ${st.slot} "${st.label}"`);
+            steps = steps.map(({ label, ...st }) => st);
+          } else {
+            steps = which.map(cid => ({ console: cid, action: 'save', slot: sc.slot, name: sc.name }));
           }
           let plan = null;
           const tc = toolCtx();
-          const r = runTool('propose_scene', JSON.parse(JSON.stringify(input)), { ...tc, propose: setup => (plan = tc.propose(setup)) });
+          const r = runTool('propose_scene', JSON.parse(JSON.stringify({ title: text.slice(0, 80), scenes: steps, reason: text.slice(0, 160) })), { ...tc, propose: setup => (plan = tc.propose(setup)) });
           if (!r.ok) return ask(r.error);
           return send(res, 200, { ...out, kind: 'changes', plan, refused: plan ? [] : r.result.refused });
         }

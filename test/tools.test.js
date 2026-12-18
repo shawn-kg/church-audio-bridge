@@ -222,7 +222,7 @@ test('names, colours and scenes through the tools', () => {
       { console: 'foh', target: 'dca/3', setting: 'color', color: 'green_inv', reason: 'youth night' },
       { console: 'foh', target: 'ch/8', setting: 'mute', reason: 'youth night' }
     ],
-    save_scene: { console: 'foh', name: 'Youth night' }
+    save_scenes: [{ console: 'foh', name: 'Youth night' }]
   }, ctx));
   const plan = ctx.proposed.at(-1);
   assert.deepEqual(plan.changes.map(c => c.action || c.path), ['/ch/17/config/name', '/dca/3/config/color', '/ch/08/mix/on', 'sceneSave']);
@@ -239,10 +239,26 @@ test('names, colours and scenes through the tools', () => {
   assert.equal(r.plan, null);
   assert.equal(r.refused.length, 3);
   // A recall and a save over a scene.
-  r = ok(runTool('propose_scene', { console: 'mon', action: 'recall', slot: 0, reason: 'Sunday' }, ctx));
+  r = ok(runTool('propose_scene', { scenes: [{ console: 'mon', action: 'recall', slot: 0 }], reason: 'Sunday' }, ctx));
   assert.match(r.note, /Undo after a recall/);
-  r = ok(runTool('propose_scene', { console: 'mon', action: 'save', slot: 0, reason: 'update it' }, ctx));
+  r = ok(runTool('propose_scene', { scenes: [{ console: 'mon', action: 'save', slot: 0 }], reason: 'update it' }, ctx));
   assert.deepEqual(ctx.proposed.at(-1).changes.map(c => [c.action, c.slot, c.to ?? c.name]), [['sceneCopy', 0, 99], ['sceneSave', 0, 'Sunday']]);
-  r = ok(runTool('propose_scene', { console: 'mon', action: 'recall', slot: 5, reason: 'x' }, ctx));
+  r = ok(runTool('propose_scene', { scenes: [{ console: 'mon', action: 'recall', slot: 5 }], reason: 'x' }, ctx));
   assert.match(r.refused[0].reason, /empty/);
+  // Both consoles in one plan: a recall on each, then one recall per console only.
+  r = ok(runTool('propose_scene', { scenes: [{ console: 'foh', action: 'recall', slot: 0 }, { console: 'mon', action: 'recall', slot: 0 }], reason: 'Sunday on both' }, ctx));
+  assert.deepEqual(ctx.proposed.at(-1).changes.map(c => [c.console, c.action]), [['foh', 'sceneLoad'], ['mon', 'sceneLoad']]);
+  assert.match(ctx.proposed.at(-1).id, /p\d+/);
+  r = ok(runTool('propose_scene', { scenes: [{ console: 'foh', action: 'recall', slot: 0 }, { console: 'foh', action: 'recall', slot: 0 }], reason: 'x' }, ctx));
+  assert.match(r.refused[0].reason, /one recall per console/);
+  // Two saves on one console in one plan take two different empty slots.
+  ok(runTool('propose_scene', { scenes: [{ console: 'foh', action: 'save', name: 'A' }, { console: 'foh', action: 'save', name: 'B' }], reason: 'x' }, ctx));
+  assert.deepEqual(ctx.proposed.at(-1).changes.map(c => c.slot), [1, 2]);
+  // Changes on both consoles and a save on each: one plan.
+  ok(runTool('propose_changes', { title: 'Youth night on both', changes: [
+    { console: 'foh', target: 'ch/12', setting: 'name', name: 'Choir', reason: 'x' },
+    { console: 'mon', target: 'ch/12', setting: 'name', name: 'Choir', reason: 'x' }
+  ], save_scenes: [{ console: 'foh', name: 'Youth night' }, { console: 'mon', name: 'Youth night' }] }, ctx));
+  assert.deepEqual(ctx.proposed.at(-1).changes.map(c => [c.console, c.action || c.path]), [['foh', '/ch/12/config/name'], ['mon', '/ch/12/config/name'], ['foh', 'sceneSave'], ['mon', 'sceneSave']]);
+  assert.match(runTool('propose_changes', { title: 'x', changes: [{ console: 'foh', target: 'ch/1', setting: 'mute', reason: 'x' }], save_scenes: [{ console: 'foh', name: 'A' }, { console: 'foh', name: 'B' }] }, ctx).error, /one save per console/);
 });

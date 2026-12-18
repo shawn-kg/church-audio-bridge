@@ -50,6 +50,7 @@ test('over HTTP: names, colours, saving over a scene with a backup, recalling, a
   foh.set('/ch/05/mix/fader', 0.5);
   foh.saveScene(1, 'Sunday', 'English service');
   foh.set('/ch/05/mix/fader', 0.75);
+  mon.saveScene(1, 'Sunday ears');
   const clients = new Map([
     ['foh', new X32Client({ id: 'foh', label: 'FOH X32', host: `127.0.0.1:${foh.port}`, headamps: true, timing: fast })],
     ['mon', new X32Client({ id: 'mon', label: 'Monitor X32', host: `127.0.0.1:${mon.port}`, timing: fast })]
@@ -134,6 +135,16 @@ test('over HTTP: names, colours, saving over a scene with a backup, recalling, a
     assert.equal(foh.values.get('/ch/05/mix/fader'), 0.75);
     assert.equal(foh.values.get('/ch/05/config/name'), 'Choir');
     assert.match(undo.results.at(-1).why, /can't be undone by the bridge/);
+
+    // Both desks from one sentence: one plan, one tick, one Apply.
+    a = (await post('/api/ask', { pin: '1234', text: 'recall scene 1 on both desks' })).body;
+    assert.deepEqual(a.plan.changes.map(c => [c.console, c.action, c.slot]), [['foh', 'sceneLoad', 1], ['mon', 'sceneLoad', 1]]);
+    const both = (await post(`/api/plans/${a.plan.id}/apply`, { pin: '1234', confirmLive: true })).body;
+    assert.equal(both.landed, true, JSON.stringify(both.results));
+    assert.equal(foh.values.get('/-show/prepos/current'), 1);
+    assert.equal(mon.values.get('/-show/prepos/current'), 1);
+    a = (await post('/api/ask', { pin: '1234', text: 'name channel 12 Choir on both consoles' })).body;
+    assert.deepEqual(a.plan.changes.map(c => c.console), ['foh', 'mon']);
   } finally {
     server.close();
     for (const c of clients.values()) c.stop();

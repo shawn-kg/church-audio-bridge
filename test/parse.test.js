@@ -225,4 +225,9 @@ test('names, colours and scenes', () => {
   assert.equal(parse('load the Sunday scene').scene.name, 'sunday');
   assert.deepEqual(parse("recall 'Youth' on the monitor x32").scene, { action: 'recall', console: 'mon', slot: undefined, name: 'Youth' });
   assert.deepEqual(parse('save the FOH scene as Sunday AM into slot 12').scene, { action: 'save', console: 'foh', slot: 12, name: 'Sunday AM' });
+  // Both consoles in one request.
+  assert.deepEqual(one('name channel 12 Choir on both consoles').map(c => [c.console, c.target, c.name]), [['foh', 'ch/12', 'Choir'], ['mon', 'ch/12', 'Choir']]);
+  assert.deepEqual(one('make the keys blue on both desks').map(c => c.console), ['foh', 'foh', 'mon', 'mon']);
+  assert.deepEqual(parse('recall the sunday scenes on both desks').scene, { action: 'recall', console: 'both', slot: undefined, name: 'sunday' });
+  assert.equal(parse('save both consoles as Youth night').scene.console, 'both');
 });

@@ -119,7 +119,7 @@ export const TOOLS = [
   {
     name: 'propose_changes',
     kind: 'propose',
-    description: 'Propose console changes. This changes nothing: it builds a plan that a person reviews and applies with the team PIN, after the bridge checks it against the safety rules. Mutes, faders, sends, DCAs, main L/R, matrices, mute groups, names (12 characters) and scribble-strip colours. Give value_db (absolute) or change_db (relative) for levels. To build a new scene from a description, list the changes and add save_scene: the plan makes the changes, then saves the whole console into a scene.',
+    description: 'Propose console changes. This changes nothing: it builds a plan that a person reviews and applies with the team PIN, after the bridge checks it against the safety rules. Mutes, faders, sends, DCAs, main L/R, matrices, mute groups, names (12 characters) and scribble-strip colours. Give value_db (absolute) or change_db (relative) for levels. Changes on both consoles go in one call, so they make one plan. To build a new scene from a description, list the changes and add save_scenes (one per console, both consoles allowed): the plan makes the changes, then saves each console into a scene.',
     input_schema: obj({
       title: { type: 'string', maxLength: 80, description: 'Short title for the plan, e.g. "Red\'s in-ear: more keys"' },
       changes: {
@@ -138,26 +138,39 @@ export const TOOLS = [
           reason: { type: 'string', maxLength: 160 }
         }, ['console', 'target', 'setting', 'reason'])
       },
-      save_scene: obj({
-        console: CONSOLE,
-        slot: { type: 'integer', minimum: 0, maximum: 99, description: 'Leave out for the first empty slot. An existing scene is backed up to an empty slot first.' },
-        name: { type: 'string', maxLength: 24 },
-        note: { type: 'string', maxLength: 48 }
-      }, ['console', 'name'])
+      save_scenes: {
+        type: 'array',
+        maxItems: 2,
+        description: 'Save consoles into scenes after the changes: at most one per console.',
+        items: obj({
+          console: CONSOLE,
+          slot: { type: 'integer', minimum: 0, maximum: 99, description: 'Leave out for the first empty slot. An existing scene is backed up to an empty slot first.' },
+          name: { type: 'string', maxLength: 24 },
+          note: { type: 'string', maxLength: 48 }
+        }, ['console', 'name'])
+      }
     }, ['title', 'changes'])
   },
   {
     name: 'propose_scene',
     kind: 'propose',
-    description: "Propose recalling a scene, or saving one console as it is now into a scene. This changes nothing until a person applies it. A recall replaces most of the console's settings and always needs the tick box; Undo only puts back mutes, faders, sends, names and colours. Saving over an existing scene backs it up to an empty slot first; scenes are never deleted. Call get_scenes first.",
+    description: "Propose scene steps, on one console or both, as ONE plan: recall a scene, or save a console as it is now into a scene. Scene numbers differ between the two consoles, so give one step per console (call get_scenes for each first). This changes nothing until a person applies it. A recall replaces most of the console's settings and always needs the tick box; Undo only puts back mutes, faders, sends, names and colours. Saving over an existing scene backs it up to an empty slot first; scenes are never deleted. To change things after a recall, propose those once the recall is applied.",
     input_schema: obj({
-      console: CONSOLE,
-      action: { type: 'string', enum: ['recall', 'save'] },
-      slot: { type: 'integer', minimum: 0, maximum: 99, description: 'For recall: the scene. For save: leave out for the first empty slot' },
-      name: { type: 'string', maxLength: 24, description: 'For save: the scene name (kept when overwriting if left out)' },
-      note: { type: 'string', maxLength: 48 },
+      title: { type: 'string', maxLength: 80, description: 'A short title for the plan' },
+      scenes: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 4,
+        items: obj({
+          console: CONSOLE,
+          action: { type: 'string', enum: ['recall', 'save'] },
+          slot: { type: 'integer', minimum: 0, maximum: 99, description: 'For recall: the scene. For save: leave out for the first empty slot' },
+          name: { type: 'string', maxLength: 24, description: 'For save: the scene name (kept when overwriting if left out)' },
+          note: { type: 'string', maxLength: 48 }
+        }, ['console', 'action'])
+      },
       reason: { type: 'string', maxLength: 160 }
-    }, ['console', 'action', 'reason'])
+    }, ['scenes', 'reason'])
   }
 ];
 
@@ -492,7 +505,29 @@ function formatOn(path, v) {
   return v ? 'on' : 'muted';
 }
 
-function proposeChanges({ title, changes, save_scene: save }, ctx) {
+/** Scene steps → plan items, in order, with slots used earlier in the same plan kept free. */
+function sceneSteps(steps, ctx, reason) {
+  const out = [];
+  const refused = [];
+  const notes = [];
+  const taken = { foh: new Set(), mon: new Set() };
+  const recalled = new Set();
+  for (const st of steps) {
+    need(ctx.consoles, st.console);
+    if (st.action === 'recall' && recalled.has(st.console)) { refused.push({ console: st.console, what: `${cap(CONSOLE_LABEL[st.console])}: scene ${st.slot}`, reason: 'Only one recall per console in a plan.' }); continue; }
+    const sc = sceneChanges(ctx.consoles[st.console], st.console, { ...st, reason }, { taken: taken[st.console] });
+    for (const c of sc.changes) {
+      if (c.action === 'sceneLoad') recalled.add(c.console);
+      taken[c.console].add(c.action === 'sceneCopy' ? c.to : c.slot);
+    }
+    out.push(...sc.changes);
+    refused.push(...sc.refused);
+    if (sc.note) notes.push(sc.note);
+  }
+  return { changes: out, refused, notes, recalled };
+}
+
+function proposeChanges({ title, changes, save_scenes: saves = [] }, ctx) {
   const out = [];
   const refused = [];
   const same = [];
@@ -509,11 +544,12 @@ function proposeChanges({ title, changes, save_scene: save }, ctx) {
     }
   }
   let sceneNote;
-  if (save) {
-    const sc = sceneChanges(ctx.consoles[save.console], save.console, { action: 'save', slot: save.slot, name: save.name, note: save.note, reason: `Asked for: ${title}` });
+  if (saves.length) {
+    if (new Set(saves.map(x => x.console)).size !== saves.length) throw new ToolError('save_scenes takes at most one save per console.');
+    const sc = sceneSteps(saves.map(x => ({ ...x, action: 'save' })), ctx, `Asked for: ${title}`);
     out.push(...sc.changes);
     refused.push(...sc.refused);
-    sceneNote = sc.note;
+    sceneNote = sc.notes.join(' ');
   }
   if (!out.length) return { plan: null, refused, already_so: same, note: 'Nothing to propose.' };
   const plan = ctx.propose({ title: `Ask: ${title}`, changes: out, refused });
@@ -534,18 +570,17 @@ function getScenes({ console: cid }, ctx) {
   return { console: cid, scenes: l.scenes, selected_on_desk: l.current, empty_slots: 100 - l.scenes.length };
 }
 
-function proposeScene(rq, ctx) {
-  need(ctx.consoles, rq.console);
-  const sc = sceneChanges(ctx.consoles[rq.console], rq.console, rq);
+function proposeScene({ title, scenes, reason }, ctx) {
+  const sc = sceneSteps(scenes, ctx, reason);
   if (!sc.changes.length) return { plan: null, refused: sc.refused, note: 'Nothing to propose.' };
-  const title = rq.action === 'recall' ? `Recall scene ${rq.slot}` : `Save scene${sc.changes.at(-1).name ? ` "${sc.changes.at(-1).name}"` : ''}`;
-  const plan = ctx.propose({ title: `Ask: ${title}`, changes: sc.changes, refused: sc.refused });
+  const auto = sc.changes.filter(c => c.action !== 'sceneCopy').map(c => `${CONSOLE_LABEL[c.console] === 'monitor X32' ? 'monitor' : 'FOH'} ${c.action === 'sceneLoad' ? `recall ${c.slot}` : `save "${c.name}"`}`).join(', ');
+  const plan = ctx.propose({ title: `Ask: ${title || `Scenes: ${auto}`}`, changes: sc.changes, refused: sc.refused });
   return {
     plan_id: plan.id,
     changes: plan.changes.map(c => c.what),
     refused: plan.refused,
     needs_tick: plan.confirmLive,
-    note: `Nothing has changed yet. A person must review this plan and press Apply with the team PIN.${sc.note ? ` ${sc.note}` : ''}${rq.action === 'recall' ? ' Undo after a recall only puts back mutes, faders, sends, names and colours.' : ''}`
+    note: `Nothing has changed yet. A person must review this plan and press Apply with the team PIN.${sc.notes.length ? ` ${sc.notes.join(' ')}` : ''}${sc.recalled.size ? ' Undo after a recall only puts back mutes, faders, sends, names and colours.' : ''}`
   };
 }
 
