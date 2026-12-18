@@ -113,6 +113,7 @@ The addresses, meter format and value conversions (fader law, preamp gain) follo
 | `src/server.js` | Web server and JSON API |
 | `src/config.js` | Settings and PINs (stored as salted hashes) |
 | `web/` | The status page |
+| `.claude/skills/taste/` | UI taste check: screenshots every tab at phone, iPad and laptop widths and flags small tap targets, sideways scrolling, low contrast and missing labels (`node .claude/skills/taste/check.cjs`) |
 | `sim/x32-sim.js` | X32 simulator |
 | `docs/design.md` | The design document |
 | `docs/phase4.md` | Phase 4 plan and decisions |

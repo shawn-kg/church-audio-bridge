@@ -114,7 +114,7 @@
     const box = $('#consoles');
     box.replaceChildren();
     for (const c of status.consoles) {
-      const card = el('div', 'console');
+      const card = el('div', `console ${c.status}`);
       const row = el('div', 'row');
       row.append(el('span', `dot ${c.status}`), el('span', 'name', c.label), el('span', 'detail', WORD[c.status] || c.status));
       card.append(row);
