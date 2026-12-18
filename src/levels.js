@@ -75,9 +75,9 @@ export function strips(mix, client) {
     // DCAs: easy to leave muted or down, since nothing on the channel itself shows it.
     for (let d = 1; d <= 8; d++) {
       const name = client.get(`/dca/${d}/config/name`);
-      row({ label: `DCA ${d}${name ? ` · ${name}` : ''}`, path: `/dca/${d}/fader`, onPath: `/dca/${d}/on`, onKind: 'mute', maxDb: 5, override: true, section: d === 1 ? 'DCAs' : undefined });
+      row({ label: `DCA ${d}${name ? ` · ${name}` : ''}`, path: `/dca/${d}/fader`, onPath: `/dca/${d}/on`, onKind: 'mute', maxDb: 5, section: d === 1 ? 'DCAs' : undefined });
     }
-    row({ label: 'Main L/R', path: '/main/st/mix/fader', onPath: '/main/st/mix/on', onKind: 'mute', maxDb: 0, master: true, override: true });
+    row({ label: 'Main L/R', path: '/main/st/mix/fader', onPath: '/main/st/mix/on', onKind: 'mute', maxDb: 0, master: true });
     return rows;
   }
   const b = two(mix.bus);

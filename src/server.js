@@ -9,11 +9,13 @@ import { faderToDb, gainToDb } from './x32/law.js';
 import { hashPin, checkPin, saveConfig, needsSetup } from './config.js';
 import { discover } from './x32/discover.js';
 import { parseHost } from './x32/client.js';
+import { channelInput, channelsOnHeadamp } from './x32/patch.js';
 import { diagnose, PROBLEMS } from './troubleshoot.js';
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { GROUPS, buildSetup } from './setups.js';
 import { listMixes, strips, buildLevels } from './levels.js';
 import { checkPlan } from './safety/rules.js';
+import { limitsFor, cleanSafety, CONFIRM_KINDS } from './safety/limits.js';
 import { macChecks } from './mac.js';
 import { press } from './companion.js';
 import crypto from 'node:crypto';
@@ -55,8 +57,13 @@ export function channelRows(client) {
       name: client.get(`${p}/config/name`) || '',
       on: client.get(`${p}/mix/on`),
       faderDb: client.get(`${p}/mix/fader`) === undefined ? null : finite(faderToDb(client.get(`${p}/mix/fader`))),
-      gainDb: client.get(`/headamp/${three(c - 1)}/gain`) === undefined ? null : gainToDb(client.get(`/headamp/${three(c - 1)}/gain`)),
-      phantom: client.get(`/headamp/${three(c - 1)}/phantom`)
+      // Gain and 48V belong to the preamp the patch actually feeds this channel from (none for card or USB).
+      ...(() => {
+        const input = channelInput(client, c);
+        const ha = input.headamp === null ? null : three(input.headamp);
+        const gain = ha === null ? undefined : client.get(`/headamp/${ha}/gain`);
+        return { source: input.known ? input.source + (input.block ? ` · ${input.block}` : '') : null, gainDb: gain === undefined ? null : gainToDb(gain), phantom: ha === null ? undefined : client.get(`/headamp/${ha}/phantom`) };
+      })()
     });
   }
   return rows;
@@ -66,14 +73,20 @@ export function channelRows(client) {
 const SMALL_FIX_MAX = 3;
 
 /**
- * What a checked plan needs before it can be applied.
- * @returns {{override: boolean, confirm: boolean}}
+ * What a checked plan needs before it can be applied, beyond the team PIN.
+ *   override: the audio-team override PIN (only during the live-service lock, for more than a small fix)
+ *   confirm:  the "I've checked this" tick box (a small fix during the lock, or a kind of change
+ *             the safety settings always want a second look at)
+ * @returns {{override: boolean, confirm: boolean, confirmText: string}}
  */
 export function serviceGate(checked, lock) {
-  if (checked.needsOverride) return { override: true, confirm: false };
-  if (!lock) return { override: false, confirm: false };
-  const small = checked.allowed.length <= SMALL_FIX_MAX;
-  return { override: !small, confirm: small };
+  const small = !checked.needsOverride && checked.allowed.length <= SMALL_FIX_MAX;
+  const override = !!lock && !small;
+  const confirm = (!!lock && small) || !!checked.needsConfirm;
+  const confirmText = lock && small
+    ? "The service is on: I've checked this small fix with whoever is at the desk"
+    : "I've checked these changes (the safety settings ask for a second look at some of them)";
+  return { override, confirm, confirmText };
 }
 
 function consoleStatus(c) {
@@ -104,6 +117,11 @@ export function createServer(ctx) {
   const streams = new Set();
   const plans = new Map(); // id -> proposed plan, kept 15 minutes
   const troubleOpts = { lastLevel: (cid, p) => ctx.history?.lastLevel?.(cid, p) };
+  // Each console's safety limits from the settings, and which channels a preamp feeds (for the 48V lock).
+  const safetyOpts = consoles => ({
+    limitsOf: cid => limitsFor(ctx.config, cid),
+    phantomChannelsOf: (cid, headamp) => (consoles[cid] ? channelsOnHeadamp(consoles[cid], headamp) : [])
+  });
 
   // The live-service lock: on automatically on Sundays from 9 am to 1 pm (Mac mini time),
   // or turned on or off by hand for the rest of the day.
@@ -157,7 +175,10 @@ export function createServer(ctx) {
       if (req.method === 'GET' && m) {
         const mix = listMixes(levelConsoles()).find(x => x.id === m[1]);
         if (!mix) return send(res, 404, { error: "That mix isn't available: is its console connected?" });
-        return send(res, 200, { mix: { id: mix.id, label: mix.label, console: mix.console }, strips: strips(mix, ctx.clients.get(mix.console)), lock: lockState() });
+        // The faders stop at this console's limits from the safety settings.
+        const lim = limitsFor(ctx.config, mix.console);
+        const rows = strips(mix, ctx.clients.get(mix.console)).map(r => ({ ...r, maxDb: Math.min(r.maxDb, r.maxDb === 0 ? lim.mainMaxDb : lim.faderMaxDb) }));
+        return send(res, 200, { mix: { id: mix.id, label: mix.label, console: mix.console }, strips: rows, lock: lockState(), stepMaxDb: lim.stepMaxDb });
       }
 
       m = url.pathname.match(/^\/api\/consoles\/(foh|mon)\/channels$/);
@@ -213,7 +234,9 @@ export function createServer(ctx) {
           hasTeamPin: !!ctx.config.pins.team,
           hasOverridePin: !!ctx.config.pins.override,
           consoles: ctx.config.consoles,
-          companion: ctx.config.companion
+          companion: ctx.config.companion,
+          safety: { foh: limitsFor(ctx.config, 'foh'), mon: limitsFor(ctx.config, 'mon') },
+          confirmKinds: CONFIRM_KINDS
         });
       }
 
@@ -238,6 +261,7 @@ export function createServer(ctx) {
             ctx.config.companion.buttons[k] = String(v || '').trim();
           }
         }
+        if (body.safety) ctx.config.safety = cleanSafety(body.safety);
         for (const which of ['team', 'override']) {
           const pin = body.pins?.[which];
           if (pin) {
@@ -307,13 +331,13 @@ export function createServer(ctx) {
           };
         } else if (Array.isArray(body.levels)) setup = { steps: [], ...buildLevels(body.levels, consoles) };
         else setup = { refused: [], ...buildSetup({ groups: body.groups || [], service: body.service, waves: !!body.waves }, consoles) };
-        const checked = checkPlan(setup.changes, (cid, p) => consoles[cid].get(p), { serviceLock: lockState().on });
+        const checked = checkPlan(setup.changes, (cid, p) => consoles[cid].get(p), { serviceLock: lockState().on, ...safetyOpts(consoles) });
         checked.refused.unshift(...setup.refused);
         const id = crypto.randomBytes(6).toString('hex');
         plans.set(id, { id, title: setup.title, changes: checked.allowed, createdAt: Date.now() });
         for (const [k, v] of plans) if (Date.now() - v.createdAt > 15 * 60000) plans.delete(k);
         const gate = serviceGate(checked, lockState().on);
-        return send(res, 200, { id, title: setup.title, steps: setup.steps, changes: checked.allowed, refused: checked.refused, needsOverride: gate.override, confirmLive: gate.confirm });
+        return send(res, 200, { id, title: setup.title, steps: setup.steps, changes: checked.allowed, refused: checked.refused, needsOverride: gate.override, confirmLive: gate.confirm, confirmText: gate.confirmText });
       }
 
       m = url.pathname.match(/^\/api\/plans\/([a-f0-9]+)\/apply$/);
@@ -326,13 +350,13 @@ export function createServer(ctx) {
         // Check again against the consoles as they are now, and drop changes already made.
         const lock = lockState().on;
         const fresh = plan.changes.filter(c => consoles[c.console]?.get(c.path) !== c.value);
-        const checked = checkPlan(fresh, (cid, p) => consoles[cid]?.get(p), { serviceLock: lock });
+        const checked = checkPlan(fresh, (cid, p) => consoles[cid]?.get(p), { serviceLock: lock, ...safetyOpts(consoles) });
         const gate = serviceGate(checked, lock);
         const override = gate.override;
         if (override && !checkPin(body.overridePin, ctx.config.pins.override)) {
-          return send(res, 403, { error: lock ? 'The live-service lock is on and this is more than a small fix: the override PIN is needed.' : 'This plan needs the audio-team override PIN.' });
+          return send(res, 403, { error: 'The live-service lock is on and this is more than a small fix: the override PIN is needed.' });
         }
-        if (gate.confirm && body.confirmLive !== true) return send(res, 403, { error: 'The service is on: tick the box to confirm this small fix.' });
+        if (gate.confirm && body.confirmLive !== true) return send(res, 403, { error: lock ? 'The service is on: tick the box to confirm this small fix.' : 'Tick the box to confirm you have checked these changes.' });
         if (checked.refused.length) return send(res, 409, { error: 'Something changed on the console since the plan was built. Build it again.', refused: checked.refused });
         plans.delete(plan.id);
         const result = await ctx.applier.apply(checked.allowed, { title: plan.title, by: override ? 'team PIN + override PIN' : 'team PIN' });

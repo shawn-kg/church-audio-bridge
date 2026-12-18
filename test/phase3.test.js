@@ -33,7 +33,8 @@ test('rules: allowed settings pass, everything else is refused', () => {
   assert.match(check({ console: 'foh', path: '/ch/13/mix/on', value: 2 }).reason, /0 or 1/);
   const main = check({ console: 'foh', path: '/main/st/mix/on', value: 0 });
   assert.equal(main.ok, true);
-  assert.equal(main.needsOverride, true, 'main L/R needs the override PIN');
+  assert.equal(main.needsOverride, false, 'one PIN: main L/R needs only the team PIN outside a service');
+  assert.equal(check({ console: 'foh', path: '/main/st/mix/on', value: 0 }, { serviceLock: true }).needsOverride, true, 'but not as a small fix in service');
   assert.equal(check({ console: 'foh', path: '/ch/01/mix/on', value: 1 }, { serviceLock: true }).needsOverride, false, 'a mute is a small change, even in service');
   const plan = checkPlan([{ console: 'foh', path: '/ch/01/mix/on', value: 1 }, { console: 'foh', path: '/headamp/012/gain', value: 0.6 }], () => undefined);
   assert.equal(plan.allowed.length, 1);
@@ -41,7 +42,8 @@ test('rules: allowed settings pass, everything else is refused', () => {
   // 48V (proposed only by Troubleshoot) is fine outside a service, needs the override PIN during one.
   assert.equal(check({ console: 'foh', path: '/headamp/000/phantom', value: 1 }).needsOverride, false);
   assert.equal(check({ console: 'foh', path: '/headamp/000/phantom', value: 1 }, { serviceLock: true }).needsOverride, true);
-  assert.match(check({ console: 'foh', path: '/headamp/040/phantom', value: 1 }).reason, /isn't on the list/);
+  assert.equal(check({ console: 'foh', path: '/headamp/040/phantom', value: 1 }).ok, true, 'a stage box preamp (AES50 A)');
+  assert.match(check({ console: 'foh', path: '/headamp/128/phantom', value: 1 }).reason, /isn't on the list/);
   // Bringing a silent fader back isn't a "raise", so the 10 dB limit doesn't apply.
   assert.equal(check({ console: 'foh', path: '/ch/13/mix/fader', value: dbToFader(0) }, { current: dbToFader(-70) }).ok, true);
 });

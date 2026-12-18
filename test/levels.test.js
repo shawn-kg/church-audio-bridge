@@ -71,10 +71,13 @@ test('a stereo-linked bus pair shows once, and its second bus is never written',
 
 test('during a service, up to 3 small changes need a confirmation; more need the override PIN', () => {
   const plan = n => ({ allowed: Array.from({ length: n }, () => ({})), needsOverride: false });
-  assert.deepEqual(serviceGate(plan(5), false), { override: false, confirm: false });
-  assert.deepEqual(serviceGate(plan(3), true), { override: false, confirm: true });
-  assert.deepEqual(serviceGate(plan(4), true), { override: true, confirm: false });
-  assert.deepEqual(serviceGate({ allowed: [{}], needsOverride: true }, false), { override: true, confirm: false });
+  const gate = (...a) => { const g = serviceGate(...a); return { override: g.override, confirm: g.confirm }; };
+  assert.deepEqual(gate(plan(5), false), { override: false, confirm: false });
+  assert.deepEqual(gate(plan(3), true), { override: false, confirm: true });
+  assert.deepEqual(gate(plan(4), true), { override: true, confirm: false });
+  assert.deepEqual(gate({ allowed: [{}], needsOverride: true }, true), { override: true, confirm: false }, 'a non-everyday change in service');
+  assert.deepEqual(gate({ allowed: [{}], needsConfirm: true }, false), { override: false, confirm: true }, 'the safety settings ask for a second look');
+  assert.match(serviceGate(plan(1), true).confirmText, /service is on/);
 });
 
 test('over HTTP: an in-ear level lands on the console, and a small fix in service needs the tick box', async () => {
@@ -115,10 +118,13 @@ test('over HTTP: an in-ear level lands on the console, and a small fix in servic
     assert.equal(ok.body.landed, true);
     assert.equal(mon.values.get('/ch/17/mix/05/level'), 96 / 160, '0.6031 is step 96.5 → 96');
 
-    // Main L/R always needs the override PIN.
+    // One PIN: main L/R needs only the team PIN outside a service.
     plan = (await post('/api/plans', { levels: [{ mix: 'foh-ch', path: '/main/st/mix/on', value: 0 }] })).body;
-    assert.equal(plan.needsOverride, true);
-    assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234' })).status, 403);
+    assert.equal(plan.needsOverride, false);
+    assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234' })).status, 200);
+    assert.equal(foh.values.get('/main/st/mix/on'), 0);
+    plan = (await post('/api/plans', { levels: [{ mix: 'foh-ch', path: '/main/st/mix/on', value: 1 }] })).body;
+    assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234' })).status, 200);
 
     // Sunday morning: one level is a small fix, so the team PIN plus the tick box is enough.
     clock = new Date(2026, 11, 20, 10, 0);
@@ -144,8 +150,8 @@ test('over HTTP: an in-ear level lands on the console, and a small fix in servic
     plan = (await post('/api/plans', { troubleshoot: { problem: 'room' } })).body;
     assert.equal(plan.title, 'Fix: Nothing is coming out of the speakers');
     assert.equal(plan.changes.length, 1);
-    assert.equal(plan.needsOverride, true);
-    assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234', overridePin: '5678' })).status, 200);
+    assert.equal(plan.needsOverride, false);
+    assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234' })).status, 200);
     assert.equal(foh.values.get('/main/st/mix/on'), 1);
     const again = await post('/api/plans', { troubleshoot: { problem: 'room' } });
     assert.equal(again.status, 409, 'nothing left to fix');
@@ -160,8 +166,8 @@ test('over HTTP: an in-ear level lands on the console, and a small fix in servic
     assert.deepEqual(alerts.alerts, ['FOH X32: DCA 2 is muted', 'FOH X32: Mute group 1 is on, muting Ch 20']);
     plan = (await post('/api/plans', { troubleshoot: { problem: 'scan' }, only: ['foh|/dca/2/on', 'foh|/ch/01/mix/on'] })).body;
     assert.deepEqual(plan.changes.map(c => c.path), ['/dca/2/on'], 'only ticked fixes, and only real ones');
-    assert.equal(plan.needsOverride, true, 'DCAs need the override PIN');
-    assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234', overridePin: '5678' })).status, 200);
+    assert.equal(plan.needsOverride, false, 'one PIN: DCAs need only the team PIN');
+    assert.equal((await post(`/api/plans/${plan.id}/apply`, { pin: '1234' })).status, 200);
     assert.equal(foh.values.get('/dca/2/on'), 1);
     assert.equal(foh.values.get('/config/mute/1'), 1, 'the unticked mute group is left on');
     plan = (await post('/api/plans', { troubleshoot: { problem: 'scan' }, only: ['foh|/config/mute/1'] })).body;

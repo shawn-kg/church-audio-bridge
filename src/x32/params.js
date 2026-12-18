@@ -1,5 +1,6 @@
 // The console settings the bridge mirrors, and how to describe them to people.
 import { faderToDb, gainToDb, formatDb } from './law.js';
+import { IN_BLOCKS, OUT_BLOCKS, sourceName, outSrcName, insertName, TAPS, gateThrDb, dynThrDb, trimDb } from './patch.js';
 
 const two = n => String(n).padStart(2, '0');
 const three = n => String(n).padStart(3, '0');
@@ -7,6 +8,8 @@ const three = n => String(n).padStart(3, '0');
 /**
  * Every setting the bridge keeps a live copy of.
  * kind: on | fader | send | sendOn | name | color | gain | phantom | toMain | dca | muteGrp | muteGroup | link
+ *       and, read only (the bridge never writes them): routeIn | routeOut | routeSwitch | source | trim |
+ *       gateOn | gateThr | dynOn | dynThr | insertOn | insertSel | tap | outSrc | haIndex
  * @param {{headamps?: boolean}} opts  headamps: read preamp gain and 48V (the FOH console owns the preamps)
  * @returns {Array<{path: string, type: 'i'|'f'|'s', kind: string}>}
  */
@@ -22,6 +25,17 @@ export function mirroredParams({ headamps = false } = {}) {
     add(`${p}/mix/st`, 'i', 'toMain');
     add(`${p}/grp/dca`, 'i', 'dca');
     add(`${p}/grp/mute`, 'i', 'muteGrp');
+    // Where the channel's signal comes from, and the processing that can silence it.
+    add(`${p}/config/source`, 'i', 'source');
+    add(`${p}/preamp/trim`, 'f', 'trim');
+    add(`${p}/gate/on`, 'i', 'gateOn');
+    add(`${p}/gate/thr`, 'f', 'gateThr');
+    add(`${p}/dyn/on`, 'i', 'dynOn');
+    add(`${p}/dyn/thr`, 'f', 'dynThr');
+    add(`${p}/insert/on`, 'i', 'insertOn');
+    add(`${p}/insert/sel`, 'i', 'insertSel');
+    // Where each pair of bus sends is taken from (pre or post fader): set on the odd bus.
+    for (let b = 1; b <= 15; b += 2) add(`${p}/mix/${two(b)}/type`, 'i', 'tap');
     for (let b = 1; b <= 16; b++) {
       add(`${p}/mix/${two(b)}/on`, 'i', 'sendOn');
       add(`${p}/mix/${two(b)}/level`, 'f', 'send');
@@ -59,10 +73,22 @@ export function mirroredParams({ headamps = false } = {}) {
     add(`/dca/${d}/on`, 'i', 'on');
     add(`/dca/${d}/fader`, 'f', 'fader');
   }
+  // The patch: which inputs feed channels 1–32, and what goes out of each port.
+  add('/config/routing/routswitch', 'i', 'routeSwitch');
+  for (const blk of ['1-8', '9-16', '17-24', '25-32', 'AUX']) add(`/config/routing/IN/${blk}`, 'i', 'routeIn');
+  for (const port of ['AES50A', 'AES50B']) for (const blk of ['1-8', '9-16', '17-24', '25-32', '33-40', '41-48']) add(`/config/routing/${port}/${blk}`, 'i', 'routeOut');
+  for (const blk of ['1-8', '9-16', '17-24', '25-32']) add(`/config/routing/CARD/${blk}`, 'i', 'routeOut');
+  for (const blk of ['1-4', '5-8', '9-12', '13-16']) add(`/config/routing/OUT/${blk}`, 'i', 'routeOut');
+  for (let o = 1; o <= 16; o++) add(`/outputs/main/${two(o)}/src`, 'i', 'outSrc');
+  for (let o = 1; o <= 6; o++) add(`/outputs/aux/${two(o)}/src`, 'i', 'outSrc');
+  for (let o = 1; o <= 16; o++) add(`/outputs/p16/${two(o)}/src`, 'i', 'outSrc');
+  // The preamp actually feeding channels 1–32 (00–31) and aux ins (32–39); -1 when it isn't a preamp.
+  for (let i = 0; i < 40; i++) add(`/-ha/${two(i)}/index`, 'i', 'haIndex');
   // Mute groups: when one is on, every channel, aux in and bus assigned to it is muted.
   for (let g = 1; g <= 6; g++) add(`/config/mute/${g}`, 'i', 'muteGroup');
   if (headamps) {
-    for (let h = 0; h < 32; h++) {
+    // 000–031 local inputs, 032–079 AES50 A, 080–127 AES50 B (stage boxes).
+    for (let h = 0; h < 128; h++) {
       add(`/headamp/${three(h)}/gain`, 'f', 'gain');
       add(`/headamp/${three(h)}/phantom`, 'i', 'phantom');
     }
@@ -94,6 +120,15 @@ export function describe(path, lookup = () => undefined) {
   if (link) return `Buses ${link[1]}–${link[2]} stereo link`;
   const mg = path.match(/^\/config\/mute\/(\d)$/);
   if (mg) return `Mute group ${mg[1]}`;
+  if (path === '/config/routing/routswitch') return 'Input routing (record or playback)';
+  const rin = path.match(/^\/config\/routing\/IN\/(.+)$/);
+  if (rin) return `Input routing, ${rin[1] === 'AUX' ? 'aux ins' : `inputs ${rin[1]}`}`;
+  const rout = path.match(/^\/config\/routing\/(AES50A|AES50B|CARD|OUT)\/(.+)$/);
+  if (rout) return `${{ AES50A: 'AES50 A', AES50B: 'AES50 B', CARD: 'Card', OUT: 'Outputs' }[rout[1]]} ${rout[2]} routing`;
+  const out = path.match(/^\/outputs\/(main|aux|p16)\/(\d+)\/src$/);
+  if (out) return `${{ main: 'Output', aux: 'Aux out', p16: 'P16 out' }[out[1]]} ${Number(out[2])} source`;
+  const ha = path.match(/^\/-ha\/(\d+)\/index$/);
+  if (ha) return `Preamp feeding ${Number(ha[1]) < 32 ? `ch ${Number(ha[1]) + 1}` : `aux in ${Number(ha[1]) - 31}`}`;
   const s = stripOf(path);
   if (!s) return path;
   let who;
@@ -115,6 +150,16 @@ export function describe(path, lookup = () => undefined) {
   if (path.endsWith('/mix/st')) return `${who} to main L/R`;
   if (path.endsWith('/grp/dca')) return `${who} DCA assignment`;
   if (path.endsWith('/grp/mute')) return `${who} mute group assignment`;
+  if (path.endsWith('/config/source')) return `${who} input source`;
+  if (path.endsWith('/preamp/trim')) return `${who} trim`;
+  if (path.endsWith('/gate/on')) return `${who} gate on/off`;
+  if (path.endsWith('/gate/thr')) return `${who} gate threshold`;
+  if (path.endsWith('/dyn/on')) return `${who} compressor on/off`;
+  if (path.endsWith('/dyn/thr')) return `${who} compressor threshold`;
+  if (path.endsWith('/insert/on')) return `${who} insert on/off`;
+  if (path.endsWith('/insert/sel')) return `${who} insert`;
+  const tap = path.match(/\/mix\/(\d+)\/type$/);
+  if (tap) return `${who} sends to buses ${Number(tap[1])}–${Number(tap[1]) + 1}: tap point`;
   if (path.endsWith('/config/name')) return `${who} name`;
   if (path.endsWith('/config/color')) return `${who} colour`;
   if (path.endsWith('/gain')) return `${who} preamp gain`;
@@ -160,6 +205,32 @@ export function formatValue(kind, value) {
       const list = muteGroupList(value);
       return list.length ? `mute group ${list.join(', ')}` : 'none';
     }
+    case 'gateOn':
+    case 'dynOn':
+    case 'insertOn':
+      return value ? 'on' : 'off';
+    case 'routeSwitch':
+      return value ? 'playback' : 'record';
+    case 'routeIn':
+      return IN_BLOCKS[value] ?? String(value);
+    case 'routeOut':
+      return OUT_BLOCKS[value] ?? String(value);
+    case 'source':
+      return sourceName(value);
+    case 'outSrc':
+      return outSrcName(value);
+    case 'insertSel':
+      return insertName(value);
+    case 'tap':
+      return TAPS[value] ?? String(value);
+    case 'gateThr':
+      return formatDb(gateThrDb(value));
+    case 'dynThr':
+      return formatDb(dynThrDb(value));
+    case 'trim':
+      return formatDb(trimDb(value));
+    case 'haIndex':
+      return value < 0 ? 'none' : `preamp ${value}`;
     case 'fader':
     case 'send':
       return formatDb(faderToDb(value));
@@ -176,6 +247,8 @@ export function categoryOf(kind) {
   if (kind === 'send' || kind === 'sendOn') return 'Sends (in-ears, wedges, P16s, effects)';
   if (kind === 'on' || kind === 'toMain' || kind === 'dca' || kind === 'link' || kind === 'muteGroup' || kind === 'muteGrp') return 'Mutes and routing';
   if (kind === 'fader') return 'Faders';
+  if (['routeIn', 'routeOut', 'routeSwitch', 'source', 'outSrc', 'tap'].includes(kind)) return 'Patch and routing';
+  if (['gateOn', 'gateThr', 'dynOn', 'dynThr', 'insertOn', 'insertSel', 'trim'].includes(kind)) return 'Gate, compressor and inserts';
   if (kind === 'name' || kind === 'color') return 'Names and colours';
   return 'Other';
 }

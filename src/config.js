@@ -12,7 +12,9 @@ const DEFAULTS = {
   },
   pins: { team: null, override: null },
   // Bitfocus Companion on this Mac, and where the existing Stream Deck buttons are ("page/row/column").
-  companion: { url: 'http://127.0.0.1:8000', buttons: { loadSunday: '', englishEars: '', malayalamEars: '', waves: '' } }
+  companion: { url: 'http://127.0.0.1:8000', buttons: { loadSunday: '', englishEars: '', malayalamEars: '', waves: '' } },
+  // Per-console safety settings (see src/safety/limits.js): they can only make the bridge stricter.
+  safety: { foh: {}, mon: {} }
 };
 
 export function loadConfig(dir) {
@@ -31,7 +33,8 @@ export function loadConfig(dir) {
       ...DEFAULTS.companion,
       ...saved.companion,
       buttons: { ...DEFAULTS.companion.buttons, ...saved.companion?.buttons }
-    }
+    },
+    safety: { foh: { ...saved.safety?.foh }, mon: { ...saved.safety?.mon } }
   };
   // Environment overrides, for running against the simulator.
   if (process.env.BRIDGE_FOH_HOST) cfg.consoles.foh.host = process.env.BRIDGE_FOH_HOST;
@@ -42,8 +45,8 @@ export function loadConfig(dir) {
 
 export function saveConfig(dir, cfg) {
   fs.mkdirSync(dir, { recursive: true });
-  const { port, consoles, pins, companion } = cfg;
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ port, consoles, pins, companion }, null, 2), { mode: 0o600 });
+  const { port, consoles, pins, companion, safety } = cfg;
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ port, consoles, pins, companion, safety }, null, 2), { mode: 0o600 });
 }
 
 export function needsSetup(cfg) {

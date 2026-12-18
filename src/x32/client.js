@@ -84,6 +84,7 @@ export class X32Client extends EventEmitter {
     this._timers = [];
     clearInterval(this._meterTimer);
     this._meterTimer = null;
+    clearTimeout(this._haTimer);
     if (this.socket) {
       try { this.socket.close(); } catch { /* already closed */ }
       this.socket = null;
@@ -171,6 +172,13 @@ export class X32Client extends EventEmitter {
     });
   }
 
+  _requeryPreamps() {
+    clearTimeout(this._haTimer);
+    this._haTimer = setTimeout(() => {
+      for (const p of this.params.keys()) if (p.startsWith('/-ha/')) this._send(p);
+    }, 300);
+  }
+
   /** All mirrored values as a plain object (for snapshots). */
   snapshot() {
     return Object.fromEntries(this.values);
@@ -240,6 +248,10 @@ export class X32Client extends EventEmitter {
       this._waiters.delete(msg.address);
       waiting.forEach(f => f(value));
     }
+    // The preamp feeding each channel is read only and follows the patch: when the patch or a
+    // channel's source changes, ask again. It isn't a change anyone made, so it isn't reported.
+    if (had && old !== value && (param.kind === 'routeIn' || param.kind === 'routeSwitch' || param.kind === 'source')) this._requeryPreamps();
+    if (param.kind === 'haIndex') return;
     if (had && old !== value) {
       if (this.synced) {
         const own = this._own.get(msg.address);

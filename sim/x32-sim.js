@@ -144,6 +144,14 @@ function defaultValue(p) {
     case 'phantom': return 0;
     case 'toMain': return 1;
     case 'dca': return 0;
+    // The patch as a plain X32 has it: channel N from local input N, sends pre-fader.
+    case 'source': return n;
+    case 'routeIn': return { '1-8': 0, '9-16': 1, '17-24': 2, '25-32': 3 }[p.path.split('/').pop()] ?? 0;
+    case 'haIndex': return n < 32 ? n : -1;
+    case 'tap': return 3;
+    case 'trim': return 0.5;
+    case 'dynThr': return 1;
+    case 'outSrc': return p.path.startsWith('/outputs/main/') ? 3 + n : 0; // output N plays bus N
     default: return 0;
   }
 }

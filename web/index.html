@@ -81,7 +81,7 @@
       <div id="plan-refused"></div>
       <form id="apply-form" class="form">
         <label>Team PIN <input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label>
-        <label id="confirm-row" class="waves-pick" hidden><input type="checkbox" name="confirmLive"> The service is on: I've checked this small fix with whoever is at the desk</label>
+        <label id="confirm-row" class="waves-pick" hidden><input type="checkbox" name="confirmLive"> <span id="confirm-text">The service is on: I've checked this small fix with whoever is at the desk</span></label>
         <label id="override-row" hidden>Audio-team override PIN <input name="overridePin" type="password" inputmode="numeric" autocomplete="off"></label>
         <button class="btn primary" type="submit">Apply these changes</button>
         <p id="apply-msg" class="msg" role="status"></p>
@@ -172,10 +172,30 @@
         <label>FOH X32 address <input name="foh" placeholder="for example 192.168.1.20" autocomplete="off"></label>
         <label>Monitor X32 address <input name="mon" placeholder="for example 192.168.0.30" autocomplete="off"></label>
         <h3>PINs</h3>
-        <p class="note">The team PIN will be needed to apply changes once that's built; for now it protects these settings. The override PIN unlocks service-time changes later. 4 to 8 digits. Leave blank to keep the current PIN.</p>
+        <p class="note">The team PIN applies every change, including DCAs, main L/R and matrices, and protects these settings. The override PIN is only needed on Sunday mornings during the live-service lock, for more than a small fix and to undo. 4 to 8 digits. Leave blank to keep the current PIN.</p>
         <label>New team PIN <input name="team" inputmode="numeric" type="password" autocomplete="new-password"></label>
         <label>New override PIN <input name="override" inputmode="numeric" type="password" autocomplete="new-password"></label>
         <label id="current-pin-row" hidden>Current team PIN (to save changes) <input name="currentPin" inputmode="numeric" type="password" autocomplete="current-password"></label>
+        <h3>Safety</h3>
+        <p class="note">These can only make the bridge more careful than its built-in limits. Leave a box empty to use the built-in limit.</p>
+        <fieldset class="safety" data-console="foh">
+          <legend>FOH X32</legend>
+          <label>Never change 48V for channels <input name="lock_foh" placeholder="for example 3, 4, 7" autocomplete="off"></label>
+          <label>Fader and send limit (dB, at most +5) <input name="fmax_foh" inputmode="decimal" placeholder="+5" autocomplete="off"></label>
+          <label>Main L/R and matrix limit (dB, at most 0) <input name="mmax_foh" inputmode="decimal" placeholder="0" autocomplete="off"></label>
+          <label>Largest raise in one change (dB, at most 10) <input name="step_foh" inputmode="decimal" placeholder="10" autocomplete="off"></label>
+          <div class="note">Always ask for the "I've checked this" tick box for:</div>
+          <div class="confirm-kinds" id="confirm_foh"></div>
+        </fieldset>
+        <fieldset class="safety" data-console="mon">
+          <legend>Monitor X32</legend>
+          <label>Never change 48V for channels <input name="lock_mon" placeholder="for example 3, 4, 7" autocomplete="off"></label>
+          <label>Fader and send limit (dB, at most +5) <input name="fmax_mon" inputmode="decimal" placeholder="+5" autocomplete="off"></label>
+          <label>Main L/R and matrix limit (dB, at most 0) <input name="mmax_mon" inputmode="decimal" placeholder="0" autocomplete="off"></label>
+          <label>Largest raise in one change (dB, at most 10) <input name="step_mon" inputmode="decimal" placeholder="10" autocomplete="off"></label>
+          <div class="note">Always ask for the "I've checked this" tick box for:</div>
+          <div class="confirm-kinds" id="confirm_mon"></div>
+        </fieldset>
         <h3>Companion (Stream Deck)</h3>
         <p class="note">Where Companion runs on this Mac, and where each Stream Deck button is, as page/row/column (for example 1/0/2). To check on the Mac mini.</p>
         <label>Companion address <input name="companionUrl" placeholder="http://127.0.0.1:8000" autocomplete="off"></label>

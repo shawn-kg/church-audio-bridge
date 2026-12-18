@@ -71,7 +71,10 @@
       body.replaceChildren();
       for (const ch of data.channels) {
         const tr = el('tr');
-        tr.append(el('td', 'num', ch.n), el('td', null, ch.name || '—'));
+        const nameTd = el('td', null, ch.name || '—');
+        // Where the channel comes from, read from the console's patch.
+        if (ch.source) nameTd.append(el('div', 'src', ch.source));
+        tr.append(el('td', 'num', ch.n), nameTd);
         const on = el('td', ch.on === 0 ? 'muted-tag' : 'on-tag', ch.on == null ? '—' : ch.on ? 'on' : 'muted');
         tr.append(on, el('td', 'db', db(ch.faderDb)));
         if (consoleId === 'foh') {
@@ -93,7 +96,7 @@
     const p = $('#lock');
     p.className = 'lock' + (lock.on ? ' on' : '');
     p.textContent = lock.on
-      ? `Live-service lock is on (${lock.why}). Changes need the audio-team override PIN as well as the team PIN.`
+      ? `Live-service lock is on (${lock.why}). Up to 3 changes need the team PIN and a confirmation; more need the override PIN too.`
       : `Live-service lock is off (${lock.why}).`;
   }
 
@@ -253,6 +256,7 @@
     }
     $('#override-row').hidden = !plan.needsOverride;
     $('#confirm-row').hidden = !plan.confirmLive;
+    if (plan.confirmText) $('#confirm-text').textContent = plan.confirmText;
     $('#apply-form').confirmLive.checked = false;
     $('#apply-form').confirmLive.required = !!plan.confirmLive;
     $('#apply-msg').textContent = plan.changes.length ? '' : 'Nothing to change: both consoles already match.';
@@ -488,6 +492,34 @@
     f.companionUrl.value = s.companion?.url || '';
     for (const k of ['loadSunday', 'englishEars', 'malayalamEars', 'waves']) f[`b_${k}`].value = s.companion?.buttons?.[k] || '';
     $('#current-pin-row').hidden = !s.hasTeamPin;
+    for (const cid of ['foh', 'mon']) {
+      const l = s.safety[cid];
+      f[`lock_${cid}`].value = l.phantomLocked.join(', ');
+      f[`fmax_${cid}`].value = l.faderMaxDb === 5 ? '' : l.faderMaxDb;
+      f[`mmax_${cid}`].value = l.mainMaxDb === 0 ? '' : l.mainMaxDb;
+      f[`step_${cid}`].value = l.stepMaxDb === 10 ? '' : l.stepMaxDb;
+      $(`#confirm_${cid}`).replaceChildren(...Object.entries(s.confirmKinds).map(([k, label]) => {
+        const lab = el('label', 'check');
+        const cb = el('input');
+        cb.type = 'checkbox';
+        cb.name = `confirm_${cid}`;
+        cb.value = k;
+        cb.checked = l.confirm.includes(k);
+        lab.append(cb, document.createTextNode(` ${label}`));
+        return lab;
+      }));
+    }
+  }
+  // The safety settings from the form; an empty box means "use the built-in limit".
+  function safetyFromForm(f) {
+    const num = v => (String(v).trim() === '' ? undefined : Number(String(v).replace('+', '')));
+    return Object.fromEntries(['foh', 'mon'].map(cid => [cid, {
+      phantomLocked: String(f[`lock_${cid}`].value).split(/[^0-9]+/).filter(Boolean).map(Number),
+      faderMaxDb: num(f[`fmax_${cid}`].value),
+      mainMaxDb: num(f[`mmax_${cid}`].value),
+      stepMaxDb: num(f[`step_${cid}`].value),
+      confirm: [...document.querySelectorAll(`input[name=confirm_${cid}]:checked`)].map(cb => cb.value)
+    }]));
   }
   $('#discover').addEventListener('click', async () => {
     const list = $('#found');
@@ -525,6 +557,7 @@
             url: f.companionUrl.value,
             buttons: Object.fromEntries(['loadSunday', 'englishEars', 'malayalamEars', 'waves'].map(k => [k, f[`b_${k}`].value]))
           },
+          safety: safetyFromForm(f),
           currentPin: f.currentPin.value || undefined
         })
       });
@@ -541,7 +574,7 @@
   /* ---------- levels ---------- */
   // Same limits as src/safety/rules.js; the server checks again, these just stop the fader at the limit.
   const MAX_DB = 5;
-  const STEP_DB = 10;
+  let STEP_DB = 10; // from the console's safety settings, sent with each mix
   const faderToDb = f => (!(f > 0) ? -Infinity : f >= 0.5 ? f * 40 - 30 : f >= 0.25 ? f * 80 - 50 : f >= 0.0625 ? f * 160 - 70 : f * 480 - 90);
   const dbToFader = d => {
     if (d === -Infinity || d <= -90) return 0;
@@ -582,6 +615,7 @@
     let r;
     try {
       r = await api(`/api/levels/${mixId}`);
+      if (typeof r.stepMaxDb === 'number') STEP_DB = r.stepMaxDb;
       msg.textContent = '';
     } catch (e) {
       msg.className = 'msg err';
