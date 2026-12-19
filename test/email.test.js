@@ -17,6 +17,7 @@ async function fakeSmtp({ pass = 'abcdefghijklmnop', rejectRcpt = '' } = {}) {
   const got = { commands: [], data: '' };
   const server = net.createServer(sock => {
     sock.setEncoding('utf8');
+    sock.on('error', () => {}); // the client may hang up as soon as it has sent QUIT
     let buf = '';
     let inData = false;
     sock.write('220 smtp.fake ESMTP\r\n');

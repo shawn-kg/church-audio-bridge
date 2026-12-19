@@ -60,7 +60,8 @@ export function sendEmail({ user, pass, to, subject, text, host = 'smtp.gmail.co
       if (done) return;
       done = true;
       clearTimeout(timer);
-      sock.destroy();
+      // After QUIT, close politely so the server's goodbye isn't cut off; on an error, just drop it.
+      if (err) sock.destroy(); else sock.end();
       err ? reject(err) : resolve({ ok: true });
     };
     const timer = setTimeout(() => finish(new Error("Gmail didn't answer in time. Check the Mac's internet connection.")), timeoutMs);
