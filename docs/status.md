@@ -7,7 +7,7 @@ _Read this first in every session; update it in every pull request. Newest entri
 - Phases 4.0–4.6 are done: live view, Start up, Levels, Troubleshoot, Ask (simple reader plus Gemini/Groq), names, colours, scenes, one plan for both consoles, 5-hour PIN session, Muted/Unmuted wording.
 - **Tested against the simulator only.** The first visit to church with the real X32s is next (phase 4.5 verification). Use `docs/church-setup.md`.
 - The repo is public. `main` is protected by the "Protect Main" ruleset: pull request required, five CI checks required.
-- 94 tests pass on Node 20 and 22 (Linux) and Node 22 (macOS).
+- 99 tests pass on Node 20 and 22 (Linux) and Node 22 (macOS).
 
 ## Next
 
@@ -19,7 +19,7 @@ _Read this first in every session; update it in every pull request. Newest entri
 3. Waves from Ask, including opening SuperRack if it isn't running (`docs/roadmap.md`, feature 1). One pull request.
 4. Then the roadmap's order, each needing its decision first: linking channels, scenes with routing, processing, Ask at the centre with flows.
 
-Also on the list: the weekly summary to the team's iMessage group chat (roadmap, Other open items). At church, note which Apple ID the Mac mini's Messages app is signed in to, and whether it's in the group.
+Also at church: set up the weekly summary email (`docs/church-setup.md`, Weekly summary email) and check the test email arrives. It has only been tested against a fake mail server.
 
 Small things noticed: on the laptop, the "Find consoles" button in Settings sits tight against the text above it.
 
@@ -27,7 +27,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
-| 2026-12-19 | Decided: the weekly summary goes to the team's iMessage group chat (not built yet) | this PR |
+| 2026-12-19 | Weekly summary emailed through Gmail after each Sunday's snapshot; Settings section, test button, History button | this PR |
 | 2026-12-18 | CLAUDE.md, this status file, the roadmap in the repo, handoff skill | this PR |
 | 2026-12-18 | CI: tests on Linux and macOS, house-rule checks, UI taste check; Node 20 test fix | shawn-kg/church-audio-bridge#1 |
 | 2026-12-18 | Mutes worded Muted / Unmuted | dd415af |
@@ -35,6 +35,8 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 | 2026-12 | Phase 4.6: names, colours, scenes; one plan for both consoles; plain wording | de7bfa7 … 656d17a |
 
 ## Things learned
+
+- Gmail only accepts an app password over SMTP, and only offers app passwords once 2-Step Verification is on for the account.
 
 - Node 20's test runner doesn't expand glob patterns; `npm test` lets the shell expand `test/*.test.js`.
 - Repo settings (visibility, rulesets) can't be changed from a Claude Code cloud session; the owner does those in GitHub.

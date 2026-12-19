@@ -163,6 +163,17 @@ The desks always win: anything can be fixed at the desk as usual, and the bridge
 
 To stop the bridge for a while: `./scripts/install-macos.sh uninstall`. To start it again: `./scripts/install-macos.sh`. Its settings and history are kept.
 
+## Weekly summary email
+
+After each Sunday's after-service snapshot (1:05–1:15 pm), the bridge emails the team the list of what changed on both desks since the Sunday before. It needs two Sundays of snapshots before the first one goes out. It sends through the church's shared Gmail account, so set it up while signed in to that account.
+
+1. Sign in to the church's Gmail at myaccount.google.com/security and turn on **2-Step Verification** if it isn't on. Google only offers app passwords once it is.
+2. Open myaccount.google.com/apppasswords, name it "Sound bridge" and press **Create**. Copy the 16 letters Google shows.
+3. On the bridge, unlock with the team PIN, open **Settings → Weekly summary email**, and fill in the Gmail address, the app password and the team's addresses (separated by commas). Press **Save**.
+4. Press **Send a test email**. Every address should get it within a minute; check spam the first time, and mark it "not spam".
+
+The app password is saved on the Mac mini only, like the AI keys, and never shown on the page again. If it leaks, delete it at myaccount.google.com/apppasswords and make a new one. **History → Email this summary now** sends the latest summary at any time.
+
 ## Sign-off
 
 The bridge is ready for a Sunday when every item below is ticked.
@@ -173,6 +184,7 @@ The bridge is ready for a Sunday when every item below is ticked.
 - [ ] The booth iPad opens the page from its home-screen bookmark.
 - [ ] Companion buttons entered and each pressed once, or left out on purpose (section 4).
 - [ ] Gemini and Groq keys saved; both Tests pass; Ask answers from Gemini; the simple reader answers with the internet off (section 5).
+- [ ] Weekly summary email: Gmail app password and the team's addresses saved; the test email arrived (Weekly summary email section).
 - [ ] Safety settings agreed with the team and saved; the Mac mini’s clock is right (section 6).
 - [ ] Every reading and change check in section 7 ticked, and anything that differed noted here.
 - [ ] Test scenes deleted at the desks, and the desks’ own Sunday scenes reloaded.

@@ -210,6 +210,10 @@
       </div>
       <p class="note">Taken automatically on Sundays between 1:05 and 1:15 pm, unless someone takes one here first.</p>
       <pre id="summary" class="summary">Loading…</pre>
+      <div class="lock-row">
+        <p class="note" id="email-sum-msg" role="status">After each Sunday's snapshot, this summary is emailed to the team (set up in Settings).</p>
+        <button id="email-summary" class="btn" type="button">Email this summary now</button>
+      </div>
     </div>
     <div class="card">
       <h2>Recent changes</h2>
@@ -258,6 +262,24 @@
         <label>Load English Ears button <input name="b_englishEars" placeholder="page/row/column" autocomplete="off"></label>
         <label>Load Malayalam Ears button <input name="b_malayalamEars" placeholder="page/row/column" autocomplete="off"></label>
         <label>Waves button <input name="b_waves" placeholder="page/row/column" autocomplete="off"></label>
+        <h3>Weekly summary email</h3>
+        <p class="note">After each Sunday's after-service snapshot, the list of what changed on the desks is emailed to the team from a Gmail account. Use the church's shared Gmail, not a volunteer's.</p>
+        <details class="howto">
+          <summary>How to get a Gmail app password (about 5 minutes)</summary>
+          <ol>
+            <li>Sign in to the church's Gmail at <a href="https://myaccount.google.com/security" target="_blank" rel="noopener">myaccount.google.com/security</a>.</li>
+            <li>Turn on <b>2-Step Verification</b> if it isn't on already. Google only offers app passwords once it is.</li>
+            <li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>, type a name like "Sound bridge" and press <b>Create</b>.</li>
+            <li>Copy the 16-letter password Google shows (spaces don't matter) into <b>App password</b> below, add the recipients, press <b>Save</b>, then <b>Send a test email</b>.</li>
+          </ol>
+        </details>
+        <label>Gmail address <input name="emailUser" type="email" placeholder="church.sound@gmail.com" autocomplete="off"></label>
+        <label>App password <input name="emailPass" type="password" placeholder="16 letters from Google" autocomplete="new-password"></label>
+        <label>Send to (addresses separated by commas) <input name="emailTo" placeholder="name@example.com, name2@example.com" autocomplete="off"></label>
+        <div class="lock-row">
+          <p class="note" id="email-test-msg" role="status">Save first, then send a test to the addresses above.</p>
+          <button id="email-test" class="btn" type="button">Send a test email</button>
+        </div>
         <h3>AI for the Ask tab</h3>
         <p class="note">A free hosted AI reads questions on the Ask tab and looks at the consoles through the bridge's tools. The backup is tried when the main one is down or over its free limit; when neither answers, the simple reader does. Only the question and console facts (names, levels, mutes, routing) are sent, never PINs. It can only propose plans: a person still applies every change.</p>
         <details class="howto">

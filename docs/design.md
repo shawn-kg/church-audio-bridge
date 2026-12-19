@@ -327,4 +327,4 @@ Still open:
 
 - [ ] **Claude account:** there is no church account yet. A personal claude.ai plan doesn’t cover this, so it needs a Claude Console account (billed by use): one created under your name, or later for the church. What monthly spend limit?
 - [ ] **Claude’s conversation:** run by Anthropic (Managed Agent) or by the bridge itself (see Architecture)?
-- [x] **Audio team message:** the weekly summary goes to the audio team's iMessage group chat, sent from the Mac mini through the Messages app (decided 2026-12-19; not built yet, see `docs/roadmap.md`).
+- [x] **Audio team message:** the weekly summary is emailed to the team through the church's Gmail with an app password, after each Sunday's snapshot (decided and built 2026-12-19; `src/email.js`, a small SMTP client with no packages).

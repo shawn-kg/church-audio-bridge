@@ -62,6 +62,8 @@ th.db { text-align: right; }
 .msg { margin: 0; min-height: 1.5em; color: var(--muted); }
 .msg.err { color: var(--bad); }
 .msg.ok { color: var(--good); }
+.note.ok { color: var(--good); }
+.note.err { color: var(--bad); }
 .problems { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .problems .btn.on { border-color: var(--accent); background: #0f3550; }
 .ask { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
