@@ -25,18 +25,22 @@ Phases 1–3 are built: live view, history, guided troubleshooting, and **setups
 - **Safety rules.** Only mutes, faders, sends, names, colours and scene recalls and saves can be changed (and DCAs, mute groups and, from Troubleshoot, 48V); preamp gain, routing, EQ and gates cannot, and scenes are never deleted. Names are at most 12 characters. Faders and sends stop at +5 dB (main and matrices at 0 dB), and no level jumps up more than 10 dB at once (bringing back something that was off doesn't count). The team PIN applies every change, including DCAs, main L/R and matrices. On Sundays 9 am–1 pm the live-service lock is on: every change, and every undo, also needs a tick confirming it was checked with whoever is at the desk. The lock can be turned on or off by hand for the rest of the day with the team PIN (`POST /api/lock`). There is only one PIN, and it's entered once: it unlocks that browser for 5 hours (a fixed time from unlocking, not extended by use), shown at the top of the page with **Lock now** to end it early. Wrong PINs are limited to 5 a minute. Changing the PIN locks every other browser, and restarting the bridge locks them all. Scripts can still send `pin` with each request.
 - **Settings page.** Finds the consoles on the network or takes their addresses, and sets the team PIN. Its **Safety** section, per console, can only make the bridge stricter than the built-in limits: lower fader and main limits, a smaller largest raise, channels whose 48V is never changed, and kinds of change that always need the "I've checked this" tick box.
 
-Everything is kept on the Mac mini in the `data/` folder: `config.json`, `history/`, `snapshots/`, `summaries/` and `undo/`. Only two things use the internet: the Ask tab, which sends the question and console facts (never PINs) to the AI provider, and the weekly summary email, which goes through Gmail.
+Everything is kept on the Mac mini in `~/Library/Application Support/church-audio-bridge`, outside the app folder, so an update can't lose it: `config.json`, `history/`, `snapshots/`, `summaries/` and `undo/`. Only two things use the internet: the Ask tab, which sends the question and console facts (never PINs) to the AI provider, and the weekly summary email, which goes through Gmail.
 
 ## Install on the Mac mini
 
 The full first-day setup at church, with the checks against the desks, is in [`docs/church-setup.md`](docs/church-setup.md).
 
 1. Install Node.js 20 or newer (the LTS version from [nodejs.org](https://nodejs.org)).
-2. Download this repository (Code → Download ZIP, then unzip it somewhere permanent such as `~/church-audio-bridge`), or clone it.
-3. In Terminal, from that folder:
+2. In Terminal, get the bridge. If the Mac asks to install the command line developer tools, choose **Install**, then run this again:
 
    ```bash
-   ./scripts/install-macos.sh
+   git clone https://github.com/shawn-kg/church-audio-bridge.git ~/church-audio-bridge
+   ```
+3. Install it:
+
+   ```bash
+   cd ~/church-audio-bridge && ./scripts/install-macos.sh
    ```
 
    It starts the bridge now and every time the Mac mini logs in. (If it says "permission denied", run `bash scripts/install-macos.sh`.)
@@ -48,7 +52,9 @@ The full first-day setup at church, with the checks against the desks, is in [`d
 
 Other devices on the church network (such as the booth iPad) can open `http://<Mac mini's address>:8787`.
 
-To remove it: `./scripts/install-macos.sh uninstall` (the `data/` folder is kept).
+To update it: `cd ~/church-audio-bridge && git pull && ./scripts/install-macos.sh`. Settings and history are kept.
+
+To remove it: `./scripts/install-macos.sh uninstall` (the settings and history are kept).
 
 The two console networks must use different address ranges (for example 192.168.1.x for FOH and 192.168.0.x for monitors) so the Mac mini can reach both at once.
 
@@ -74,7 +80,7 @@ The tests run the bridge's console connection against the simulator. They check 
 
 | Check | What it does |
 |---|---|
-| `test (…)` | `npm test` on Node 20 and 22 on Linux, and Node 22 on macOS (the Mac mini) |
+| `test (…)` | `npm test` on Node 20 and 22 on Linux, and Node 22 on macOS (the Mac mini). On macOS it also installs, updates and uninstalls the bridge for real |
 | `checks` | no npm dependencies, no config, data or real-looking AI keys committed, `shellcheck` on the install script |
 | `ui` | the taste check (`.claude/skills/taste/`): every tab at phone, iPad and laptop widths. Screenshots are saved with the run as `taste-screenshots` |
 

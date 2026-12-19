@@ -30,6 +30,9 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+      - name: Install, update and uninstall as on the Mac mini
+        if: runner.os == 'macOS'
+        run: ./scripts/test-install-macos.sh
 
   checks:
     # House rules that a test can't see: no npm dependencies, no keys or PINs committed, a sound install script.
@@ -56,7 +59,7 @@ jobs:
       - name: Install script
         run: |
           bash -n scripts/install-macos.sh
-          shellcheck scripts/install-macos.sh
+          shellcheck scripts/install-macos.sh scripts/test-install-macos.sh
 
   ui:
     # The taste check: every tab at phone, iPad and laptop widths. Screenshots are kept with the run.

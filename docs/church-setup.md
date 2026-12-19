@@ -24,7 +24,7 @@ Bring or have ready:
 The bridge needs Node.js 20 or newer and starts itself whenever the Mac mini user logs in. About 15 minutes.
 
 1. **Install Node.js.** Go to nodejs.org, download the **LTS** macOS installer (.pkg), and run it. Then open Terminal and type `node -v`: it should print v20 or higher.
-2. **Get the bridge.** Open github.com/shawn-kg/church-audio-bridge, then **Code → Download ZIP**. Unzip it and move the folder to your home folder, renamed `church-audio-bridge` (so it is at `~/church-audio-bridge`). Don’t leave it in Downloads.
+2. **Get the bridge.** In Terminal, type `git clone https://github.com/shawn-kg/church-audio-bridge.git ~/church-audio-bridge`. If the Mac asks to install the command line developer tools, choose **Install**, wait for it to finish (it can take several minutes), then type it again.
 3. **Install it.** In Terminal:
    1. `cd ~/church-audio-bridge`
    2. `./scripts/install-macos.sh`
@@ -33,9 +33,9 @@ The bridge needs Node.js 20 or newer and starts itself whenever the Mac mini use
 5. **Open the page.** In Safari on the Mac mini: http://localhost:8787. The Settings tab opens first; section 3 continues there.
 6. **Find the Mac mini’s address** for other devices: **System Settings → Network → Ethernet** (or the Wi-Fi the iPad uses) → IP address. The iPad then opens http://that-address:8787. Bookmark it on the iPad’s home screen.
 
-The log is `~/church-audio-bridge/data/bridge.log`. Everything the bridge keeps (settings, keys, history, undo records) is in the `data` folder inside it; back that folder up and keep it when updating.
+Everything the bridge keeps (settings, keys, history, undo records, and its log, `bridge.log`) is in its data folder, `~/Library/Application Support/church-audio-bridge`. It is separate from the app, so updating can’t lose it. To open it: in Finder, **Go → Go to Folder** and paste that path. Back it up somewhere private: it holds the AI keys and the Gmail app password.
 
-**To update later:** download the new ZIP, replace every file in the folder except `data`, then run `./scripts/install-macos.sh` again. **To remove:** `./scripts/install-macos.sh uninstall` (keeps `data`).
+**To update later:** `cd ~/church-audio-bridge && git pull && ./scripts/install-macos.sh`. Settings and history are kept; everyone enters the PIN again. Don’t update during a service. **To remove:** `./scripts/install-macos.sh uninstall` (keeps the data folder).
 
 ## Connect the two X32s and set the team PIN
 
@@ -96,7 +96,7 @@ The Ask tab uses Google Gemini first and Groq as the backup, both free, with no 
 4. On the Ask tab, try “What’s in Red’s mix?”: the answer should say it came from Gemini and name real channels.
 5. Turn off the Mac mini’s internet for a minute and ask again: the simple reader should answer, with a note that the AI couldn’t be reached.
 
-The keys are saved on the Mac mini only (in `data/config.json`, readable only by its user) and never shown on the page again. Note in the church’s records which account the keys belong to, not the keys. If a key leaks, delete it on the provider’s site and paste a new one. Only the question and console facts (names, levels, mutes, routing) are sent to the AI, never PINs; on Gemini’s free tier Google may use them to improve its products.
+The keys are saved on the Mac mini only (in `config.json` in the data folder, readable only by its user) and never shown on the page again. Note in the church’s records which account the keys belong to, not the keys. If a key leaks, delete it on the provider’s site and paste a new one. Only the question and console facts (names, levels, mutes, routing) are sent to the AI, never PINs; on Gemini’s free tier Google may use them to improve its products.
 
 ## Safety settings
 
@@ -149,7 +149,7 @@ The desks always win: anything can be fixed at the desk as usual, and the bridge
 
 | What you see | Likely cause | What to do |
 | --- | --- | --- |
-| http://localhost:8787 doesn’t open | The bridge isn’t running | In Terminal: `cd ~/church-audio-bridge` then `./scripts/install-macos.sh`. Read `data/bridge.log` for the reason. |
+| http://localhost:8787 doesn’t open | The bridge isn’t running | In Terminal: `cd ~/church-audio-bridge` then `./scripts/install-macos.sh`. Read `bridge.log` in the data folder (section 2) for the reason. |
 | The iPad can’t open the page | Wrong address, or macOS blocked node | Use the Mac mini’s current address; in System Settings → Network → Firewall, allow node. |
 | A console stays red | Wrong address, wrong network, or overlapping address ranges | Check the address on the desk (Setup → Network), that the Mac mini is on that network, and section 3 step 1. |
 | The monitor X32 drops in and out | Weak VoxNet 2.4 GHz signal | Move the access point or the Mac mini, or give the monitor X32 a cable. The page catches up when it’s back. |
@@ -159,7 +159,7 @@ The desks always win: anything can be fixed at the desk as usual, and the bridge
 | Ask says the AI couldn’t be reached | No internet, a wrong key, or the free daily limit | Settings → Test on each. The simple reader still handles mutes, faders, sends, names, colours and scenes. |
 | A key was shared by mistake |  | Delete it on aistudio.google.com or console.groq.com, create a new one, paste it in Settings. |
 | A scene recall went wrong | Wrong scene, or the scene had old settings | Recall the right scene at the desk. The backup of any scene the bridge overwrote is in a high slot (99 and down), named as before. |
-| Forgot the team PIN |  | Stop the bridge (`./scripts/install-macos.sh uninstall`), in `data/config.json` change the whole `"pins": { … }` part to `"pins": {}`, start it again and set a new PIN in Settings. |
+| Forgot the team PIN |  | Stop the bridge (`./scripts/install-macos.sh uninstall`), in `config.json` in the data folder (section 2) change the whole `"pins": { … }` part to `"pins": {}`, start it again and set a new PIN in Settings. |
 
 To stop the bridge for a while: `./scripts/install-macos.sh uninstall`. To start it again: `./scripts/install-macos.sh`. Its settings and history are kept.
 
@@ -188,4 +188,4 @@ The bridge is ready for a Sunday when every item below is ticked.
 - [ ] Safety settings agreed with the team and saved; the Mac mini’s clock is right (section 6).
 - [ ] Every reading and change check in section 7 ticked, and anything that differed noted in `docs/status.md`.
 - [ ] Test scenes deleted at the desks, and the desks’ own Sunday scenes reloaded.
-- [ ] A copy of `~/church-audio-bridge/data` backed up somewhere other than the Mac mini.
+- [ ] A copy of the data folder (section 2) backed up somewhere other than the Mac mini.
