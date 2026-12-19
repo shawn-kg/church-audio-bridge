@@ -12,7 +12,7 @@ New work starts in a fresh session that knows only what's in the repo. Before th
    - Rewrite "Next" so the first item is what the next session should do.
    - Add a row at the top of "Recent work": date, one line on the change, the pull request (`shawn-kg/church-audio-bridge#N`) or commit.
    - Add to "Things learned" anything that cost time to find out and isn't obvious from the code.
-2. **`docs/roadmap.md`**: record decisions the owner made this session (move them out of "Decisions needed" into the feature's section), and any new ideas they asked to keep. If the team's Claude Doc of the roadmap also exists, say in the pull request that it needs the same change.
+2. **`docs/roadmap.md`**: record decisions the owner made this session (move them out of "Decisions needed" into the feature's section), and any new ideas they asked to keep. The files in `docs/` are the only copies to update; the older Claude Docs of the roadmap, design and church setup guide are no longer kept in step.
 3. **`CLAUDE.md`**: change only if a standing rule or the workflow changed, and only with the owner's say-so.
 4. Commit these in the same pull request as the work, so `main` never has code without its notes.
 5. Tell the owner in two or three lines what the next session should start with.

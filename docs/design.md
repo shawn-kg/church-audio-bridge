@@ -1,6 +1,24 @@
 # Sound assistant: design doc
 
-Last updated Dec 16, 2026. The live, editable version is the [design doc in Claude](https://claude.ai/artifact/UasY2oW56LpYinQ7LiF63H); this copy is a snapshot.
+Written Dec 16, 2026, before the bridge was built. This file is the master copy; the Claude Doc "Sound assistant: design doc" it came from is no longer updated.
+
+## What changed since this was written
+
+The sections below are the original design. Where they disagree with this table, the table is right. `docs/phase4.md` describes Ask as built, and the README lists the code.
+
+| Original design | As built (December 2026) |
+| --- | --- |
+| Claude answers typed requests, through a paid Claude Console account | Google Gemini, with Groq as backup, both on free keys. Without a key, the simple reader answers |
+| The AI conversation runs as a Managed Agent, or on the bridge | It runs on the bridge (`src/ai/agent.js`) |
+| The AI key is in the Mac's keychain | Keys are in `data/config.json`, readable only by the Mac mini's user |
+| A team PIN and an audio-team override PIN | One team PIN for everything. It unlocks a browser for 5 hours from when it's entered |
+| Main L/R, matrices, DCAs and scenes are refused during a service without the override PIN | During the Sunday lock (9 am–1 pm), every change and undo needs the extra confirmation tick |
+| Gain and 48V can be changed after asking twice | Gain is never changed. 48V is offered only by Troubleshoot, for inputs marked as needing it |
+| Channels are never renamed | Names and colours can be changed (phase 4.6) |
+| The page and the bridge talk over a WebSocket | Plain HTTP requests, with live updates as server-sent events |
+| Modules live in `bridge/` | They live in `src/`, `web/` and `sim/` |
+| A private repository with releases | A public repository, downloaded as a ZIP |
+| The weekly summary is written by Claude | A plain list of changes, with no AI, emailed to the team |
 
 ## Summary
 
@@ -314,17 +332,17 @@ The consoles, the bridge and the front end cost nothing to run; the only running
 Decided:
 
 - **Who can use it:** anyone on the church network can ask questions and troubleshoot; applying a change needs the team PIN.
-- **During services:** troubleshooting and small fixes with a second confirmation. A separate audio-team override PIN unlocks everything else.
-- **PINs:** one person holds both the team PIN and the override PIN.
-- **Where it runs:** the bridge runs on the church audio computer, the same Mac mini that runs SuperRack and Companion. Claude itself runs at Anthropic, reached over the internet through the Mac mini’s Ethernet, which has internet.
+- **During services:** troubleshooting and small fixes with a second confirmation. During the Sunday lock every change also needs the confirmation tick. (The override PIN was dropped on 2026-12-18.)
+- **PINs:** one team PIN applies every change the rules allow.
+- **Where it runs:** the bridge runs on the church audio computer, the same Mac mini that runs SuperRack and Companion. The AI (Gemini or Groq) is reached over the internet through the Mac mini’s Ethernet, which has internet.
 - **Console addresses:** not fixed in the code; entered or discovered on the setup page the first time the bridge starts on the Mac mini.
-- **Where the code lives:** a separate private repository, released as a download for the Mac mini.
+- **Where the code lives:** a separate repository, public since 2026-12-18, downloaded to the Mac mini as a ZIP.
 - **Setups:** no fixed presets; each setup is built from the Sunday scene and what the person asks for.
 - **Companion:** stays in use; the bridge presses its buttons where they exist.
-- **History:** every change to both consoles is logged. After-service snapshots are taken between 1:05 and 1:15 pm unless someone takes one by hand. The weekly summary goes to the History tab and to the audio team as a message, and a weekly pull request keeps the public site’s mixer view current.
+- **History:** every change to both consoles is logged. After-service snapshots are taken between 1:05 and 1:15 pm unless someone takes one by hand. The weekly summary goes to the History tab and to the audio team by email. A weekly pull request to keep the public site’s mixer view current is planned, not built (`docs/roadmap.md`).
 
-Still open:
+Settled since:
 
-- [ ] **Claude account:** there is no church account yet. A personal claude.ai plan doesn’t cover this, so it needs a Claude Console account (billed by use): one created under your name, or later for the church. What monthly spend limit?
-- [ ] **Claude’s conversation:** run by Anthropic (Managed Agent) or by the bridge itself (see Architecture)?
+- [x] **AI account:** no paid Claude account. Free Gemini and Groq keys under the church's shared Google account (decided 2026-12-18).
+- [x] **The AI's conversation:** run by the bridge itself (`src/ai/agent.js`).
 - [x] **Audio team message:** the weekly summary is emailed to the team through the church's Gmail with an app password, after each Sunday's snapshot (decided and built 2026-12-19; `src/email.js`, a small SMTP client with no packages).

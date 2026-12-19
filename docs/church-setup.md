@@ -1,6 +1,6 @@
 # Setting up the sound assistant at church
 
-December 2026. A copy of the shared Claude Doc "Setting up the sound assistant at church"; tick the boxes and note differences there.
+December 2026. This file is the master copy; the Claude Doc "Setting up the sound assistant at church" it came from is no longer updated. At church, work from a printout or your own notes, then record the results in `docs/status.md`.
 
 ## What this is and what to bring
 
@@ -116,7 +116,7 @@ Check the Mac mini’s clock and time zone are right (**System Settings → Gene
 
 ## First checks against the desks
 
-Everything the bridge knows about the X32’s messages comes from an unofficial protocol document and the church’s scene files, and has only been tried on a simulator. These checks confirm it reads and writes the real desks correctly. Do them in order, outside a service, with someone at each desk. Tick each one; write what differs in a comment on this doc.
+Everything the bridge knows about the X32’s messages comes from an unofficial protocol document and the church’s scene files, and has only been tried on a simulator. These checks confirm it reads and writes the real desks correctly. Do them in order, outside a service, with someone at each desk. Tick each one; write down what differs, for `docs/status.md`.
 
 **Reading (nothing changes)**
 
@@ -154,7 +154,7 @@ The desks always win: anything can be fixed at the desk as usual, and the bridge
 | A console stays red | Wrong address, wrong network, or overlapping address ranges | Check the address on the desk (Setup → Network), that the Mac mini is on that network, and section 3 step 1. |
 | The monitor X32 drops in and out | Weak VoxNet 2.4 GHz signal | Move the access point or the Mac mini, or give the monitor X32 a cable. The page catches up when it’s back. |
 | “N of M settings mirrored” stays short | Replies lost on Wi-Fi | Wait a minute; if it stays short, restart the bridge (run the install script again). |
-| A value on the page differs from the desk | A protocol value that differs from the document the bridge was built from | Don’t apply changes from the bridge for that kind of setting. Note the setting, the page’s value and the desk’s in a comment here. |
+| A value on the page differs from the desk | A protocol value that differs from the document the bridge was built from | Don’t apply changes from the bridge for that kind of setting. Note the setting, the page’s value and the desk’s, for `docs/status.md`. |
 | A change says it didn’t land | The desk didn’t take it, or the reply was lost | Check the desk. Apply again or set it by hand. |
 | Ask says the AI couldn’t be reached | No internet, a wrong key, or the free daily limit | Settings → Test on each. The simple reader still handles mutes, faders, sends, names, colours and scenes. |
 | A key was shared by mistake |  | Delete it on aistudio.google.com or console.groq.com, create a new one, paste it in Settings. |
@@ -186,6 +186,6 @@ The bridge is ready for a Sunday when every item below is ticked.
 - [ ] Gemini and Groq keys saved; both Tests pass; Ask answers from Gemini; the simple reader answers with the internet off (section 5).
 - [ ] Weekly summary email: Gmail app password and the team's addresses saved; the test email arrived (Weekly summary email section).
 - [ ] Safety settings agreed with the team and saved; the Mac mini’s clock is right (section 6).
-- [ ] Every reading and change check in section 7 ticked, and anything that differed noted here.
+- [ ] Every reading and change check in section 7 ticked, and anything that differed noted in `docs/status.md`.
 - [ ] Test scenes deleted at the desks, and the desks’ own Sunday scenes reloaded.
 - [ ] A copy of `~/church-audio-bridge/data` backed up somewhere other than the Mac mini.

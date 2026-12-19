@@ -1,6 +1,6 @@
 # Sound assistant: planned features
 
-_Last copied from the team's planned-features doc on 2026-12-18. Update this file in the same pull request as any change of plan._
+_This file is the master copy. Update it in the same pull request as any change of plan. The Claude Doc "Sound assistant: planned features" it came from is no longer updated._
 
 Four new features are planned for the sound assistant, in the order below. Waves is first because every piece of it already exists. None starts until the bridge has been tested at church against the real X32s. Each will be its own pull request against `main`.
 
