@@ -10,14 +10,14 @@ The sections below are the original design. Where they disagree with this table,
 | --- | --- |
 | Claude answers typed requests, through a paid Claude Console account | Google Gemini, with Groq as backup, both on free keys. Without a key, the simple reader answers |
 | The AI conversation runs as a Managed Agent, or on the bridge | It runs on the bridge (`src/ai/agent.js`) |
-| The AI key is in the Mac's keychain | Keys are in `data/config.json`, readable only by the Mac mini's user |
+| The AI key is in the Mac's keychain | Keys are in `config.json` in the bridge's data folder, readable only by the Mac mini's user |
 | A team PIN and an audio-team override PIN | One team PIN for everything. It unlocks a browser for 5 hours from when it's entered |
 | Main L/R, matrices, DCAs and scenes are refused during a service without the override PIN | During the Sunday lock (9 am–1 pm), every change and undo needs the extra confirmation tick |
 | Gain and 48V can be changed after asking twice | Gain is never changed. 48V is offered only by Troubleshoot, for inputs marked as needing it |
 | Channels are never renamed | Names and colours can be changed (phase 4.6) |
 | The page and the bridge talk over a WebSocket | Plain HTTP requests, with live updates as server-sent events |
 | Modules live in `bridge/` | They live in `src/`, `web/` and `sim/` |
-| A private repository with releases | A public repository, downloaded as a ZIP |
+| A private repository with releases | A public repository, cloned and updated with git |
 | The weekly summary is written by Claude | A plain list of changes, with no AI, emailed to the team |
 
 ## Summary
@@ -336,7 +336,7 @@ Decided:
 - **PINs:** one team PIN applies every change the rules allow.
 - **Where it runs:** the bridge runs on the church audio computer, the same Mac mini that runs SuperRack and Companion. The AI (Gemini or Groq) is reached over the internet through the Mac mini’s Ethernet, which has internet.
 - **Console addresses:** not fixed in the code; entered or discovered on the setup page the first time the bridge starts on the Mac mini.
-- **Where the code lives:** a separate repository, public since 2026-12-18, downloaded to the Mac mini as a ZIP.
+- **Where the code lives:** a separate repository, public since 2026-12-18, cloned to the Mac mini and updated with `git pull`.
 - **Setups:** no fixed presets; each setup is built from the Sunday scene and what the person asks for.
 - **Companion:** stays in use; the bridge presses its buttons where they exist.
 - **History:** every change to both consoles is logged. After-service snapshots are taken between 1:05 and 1:15 pm unless someone takes one by hand. The weekly summary goes to the History tab and to the audio team by email. A weekly pull request to keep the public site’s mixer view current is planned, not built (`docs/roadmap.md`).

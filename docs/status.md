@@ -27,7 +27,8 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
-| 2026-12-19 | `docs/` is now the master copy of the roadmap, design and church setup guide; the Claude Docs are no longer updated. The design doc lists what changed since it was written | this PR |
+| 2026-12-19 | The installer keeps settings and history in `~/Library/Application Support/church-audio-bridge`, outside the app folder; install and update with git. CI installs, updates and uninstalls on macOS | this PR |
+| 2026-12-19 | `docs/` is now the master copy of the roadmap, design and church setup guide; the Claude Docs are no longer updated. The design doc lists what changed since it was written | shawn-kg/church-audio-bridge#4 |
 | 2026-12-19 | Weekly summary emailed through Gmail after each Sunday's snapshot; Settings section, test button, History button | shawn-kg/church-audio-bridge#3 |
 | 2026-12-18 | CLAUDE.md, this status file, the roadmap in the repo, handoff skill | shawn-kg/church-audio-bridge#2 |
 | 2026-12-18 | CI: tests on Linux and macOS, house-rule checks, UI taste check; Node 20 test fix | shawn-kg/church-audio-bridge#1 |
