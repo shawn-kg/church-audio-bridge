@@ -769,6 +769,10 @@
     f.mon.value = s.consoles.mon.host || '';
     f.companionUrl.value = s.companion?.url || '';
     for (const k of ['loadSunday', 'englishEars', 'malayalamEars', 'waves']) f[`b_${k}`].value = s.companion?.buttons?.[k] || '';
+    f.emailUser.value = s.email?.user || '';
+    f.emailTo.value = (s.email?.to || []).join(', ');
+    f.emailPass.value = '';
+    f.emailPass.placeholder = s.email?.hasPassword ? 'Saved. Leave blank to keep it' : '16 letters from Google';
     session.hasPin = s.hasTeamPin;
     aiSettings = s.ai;
     renderAi();
@@ -921,6 +925,7 @@
             buttons: Object.fromEntries(['loadSunday', 'englishEars', 'malayalamEars', 'waves'].map(k => [k, f[`b_${k}`].value]))
           },
           safety: safetyFromForm(f),
+          email: { user: f.emailUser.value, pass: f.emailPass.value || undefined, to: f.emailTo.value },
           ai: {
             provider: f.aiProvider.value,
             backup: f.aiBackup.value,
@@ -940,6 +945,23 @@
       msg.textContent = e.message;
     }
   });
+
+  // Email: a test from Settings, or this week's summary from History. Both need the PIN.
+  async function emailAction(url, btn, msg, okText) {
+    btn.disabled = true;
+    msg.className = 'note';
+    msg.textContent = 'Sending…';
+    try {
+      const r = await act(url);
+      msg.className = 'note ok';
+      msg.textContent = okText(r);
+    } catch (e) {
+      msg.className = 'note err';
+      msg.textContent = e.message;
+    } finally { btn.disabled = false; }
+  }
+  $('#email-test').addEventListener('click', e => emailAction('/api/email/test', e.currentTarget, $('#email-test-msg'), r => `Sent to ${r.to.join(', ')}. Check the inbox (and spam, the first time).`));
+  $('#email-summary').addEventListener('click', e => emailAction('/api/email/summary', e.currentTarget, $('#email-sum-msg'), r => `Emailed to ${r.to.join(', ')}.`));
 
   /* ---------- levels ---------- */
   // Same limits as src/safety/rules.js; the server checks again, these just stop the fader at the limit.

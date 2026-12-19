@@ -24,6 +24,7 @@ and anything learned that the next session needs. Record new decisions in `docs/
 - CI must pass: `test` (Node 20 and 22 on Linux, Node 22 on macOS), `checks` (no npm dependencies, no config or keys committed, shellcheck), `ui` (the taste check).
 - `npm test` before pushing. If the page changed, run the taste skill (`.claude/skills/taste/`) and look at the phone screenshots.
 - Try it: `node scripts/dev.js` runs the bridge against two simulated X32s on http://localhost:8787 (data in `data-dev/`, git-ignored). Set a PIN with `POST /api/setup {"pins":{"team":"1234"}}`.
+- On a laptop clone (WSL Ubuntu works): Node 20+ is all the bridge needs. For the taste check, install Playwright once outside the repo (`npm install -g playwright@1.63.0 && npx playwright install --with-deps chromium`); never add it to `package.json`. The Mac-only checks (SuperRack, the USB card, Companion) can only be tried on the Mac mini.
 - Commit messages and pull requests never name an AI model.
 - Everything so far is tested against the simulator only, not the real desks. Say so when it matters.
 

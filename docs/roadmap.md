@@ -106,7 +106,7 @@ Smaller items from earlier work, not yet started:
 
 - [ ] Install-day self-test: one button that checks both consoles, Companion, the Mac and the AI keys, and reports what’s wrong
 - [ ] Restore from snapshot: put a console back to an after-service snapshot, as a plan
-- [ ] Weekly team message: send the weekly summary of changes to the sound team
+- [x] Weekly team message: the weekly summary is emailed to the sound team through the church's Gmail (app password), after each Sunday's snapshot. Built 2026-12-19, tested against a fake mail server; the first real send happens at church. Set up in Settings → Weekly summary email
 - [ ] Weekly pull request for the audio explorer site with that week’s changes
 - [ ] Add the AI account instructions to the audio explorer site
 

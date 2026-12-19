@@ -9,6 +9,7 @@ import { History } from './history.js';
 import { createServiceSchedule } from './schedule.js';
 import { createServer } from './server.js';
 import { Applier } from './safety/apply.js';
+import { sendEmail, summaryEmail } from './email.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = process.env.BRIDGE_DATA || path.join(ROOT, 'data');
@@ -58,7 +59,15 @@ function takeSnapshot(reason) {
   log(`Snapshot saved: ${snap.name}`);
   if (reason === 'after-service') {
     const summary = history.weeklySummary();
-    if (summary.file) log(`Weekly summary written: ${summary.file} (${summary.changes} changes)`);
+    if (summary.file) {
+      log(`Weekly summary written: ${summary.file} (${summary.changes} changes)`);
+      const e = config.email;
+      if (e.user && e.pass && e.to.length) {
+        sendEmail({ user: e.user, pass: e.pass, to: e.to, ...summaryEmail(summary) })
+          .then(() => log(`Weekly summary emailed to ${e.to.length} recipient(s)`))
+          .catch(err => log(`Weekly summary email failed: ${err.message}`));
+      }
+    }
   }
   return snap;
 }

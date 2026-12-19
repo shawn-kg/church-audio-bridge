@@ -21,6 +21,7 @@ import { listMixes, strips, buildLevels } from './levels.js';
 import { checkPlan } from './safety/rules.js';
 import { limitsFor, cleanSafety, CONFIRM_KINDS } from './safety/limits.js';
 import { macChecks } from './mac.js';
+import { sendEmail, parseRecipients, EMAIL_OK, summaryEmail } from './email.js';
 import { sceneList, sceneChanges, findScenes } from './scenes.js';
 import { press } from './companion.js';
 import crypto from 'node:crypto';
@@ -124,6 +125,8 @@ export const SESSION_MS = 5 * 60 * 60 * 1000;
 const COOKIE = 'bridge_session';
 
 export function createServer(ctx) {
+  // Settings saved before the email feature have no email section.
+  ctx.config.email ??= { user: '', pass: '', to: [] };
   const streams = new Set();
   const nowMs = () => (ctx.clock ? ctx.clock() : Date.now());
 
@@ -278,6 +281,28 @@ export function createServer(ctx) {
 
       if (route === 'GET /api/summary') return send(res, 200, ctx.history.weeklySummary());
 
+      // Email: a test message, or this week's summary now (it also goes out by itself after Sunday's snapshot).
+      if (route === 'POST /api/email/test' || route === 'POST /api/email/summary') {
+        const body = await readJson(req);
+        if (!authorized(req, body)) return denied(res);
+        if (!toolLimiter()) return send(res, 429, { error: 'Too many requests; wait a minute.' });
+        const e = ctx.config.email;
+        let mail;
+        if (route === 'POST /api/email/test') {
+          mail = { subject: 'Sound desk bridge: test email', text: 'This is a test from the sound desk bridge on the Mac mini. The weekly summary of desk changes will come from this address after each Sunday service.\n' };
+        } else {
+          const summary = ctx.history.weeklySummary();
+          if (!summary.file) return send(res, 409, { error: summary.text });
+          mail = summaryEmail(summary);
+        }
+        try {
+          await (ctx.sendEmail || sendEmail)({ user: e.user, pass: e.pass, to: e.to, ...mail });
+          return send(res, 200, { ok: true, to: e.to });
+        } catch (err) {
+          return send(res, 502, { error: err.message });
+        }
+      }
+
       if (route === 'GET /api/troubleshoot') {
         return send(res, 200, {
           problems: PROBLEMS,
@@ -320,7 +345,9 @@ export function createServer(ctx) {
             hasKey: Object.fromEntries(Object.keys(PROVIDERS).map(k => [k, !!ctx.config.ai.keys[k]])),
             providers: Object.entries(PROVIDERS).map(([id, p]) => ({ id, label: p.label, defaultModel: p.defaultModel, keyUrl: p.keyUrl }))
           },
-          confirmKinds: CONFIRM_KINDS
+          confirmKinds: CONFIRM_KINDS,
+          // The app password never goes back to the page.
+          email: { user: ctx.config.email.user, to: ctx.config.email.to, hasPassword: !!ctx.config.email.pass }
         });
       }
 
@@ -346,6 +373,26 @@ export function createServer(ctx) {
           }
         }
         if (body.safety) ctx.config.safety = cleanSafety(body.safety);
+        if (body.email) {
+          const e = body.email;
+          const next = { ...ctx.config.email };
+          if (e.user !== undefined) {
+            const u = String(e.user).trim();
+            if (u && !EMAIL_OK.test(u)) return send(res, 400, { error: "The Gmail address doesn't look right" });
+            next.user = u;
+          }
+          // A blank password keeps the saved one; clearPassword removes it.
+          if (e.pass) {
+            const pw = String(e.pass).replace(/\s+/g, '');
+            if (!/^[\x21-\x7e]{8,64}$/.test(pw)) return send(res, 400, { error: "That app password doesn't look right (Google shows 16 letters)" });
+            next.pass = pw;
+          }
+          if (e.clearPassword) next.pass = '';
+          if (e.to !== undefined) {
+            try { next.to = parseRecipients(e.to); } catch (err) { return send(res, 400, { error: err.message }); }
+          }
+          ctx.config.email = next;
+        }
         if (body.ai) {
           // Checked in full before anything is kept.
           const a = body.ai;

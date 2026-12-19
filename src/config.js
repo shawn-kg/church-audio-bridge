@@ -18,7 +18,10 @@ const DEFAULTS = {
   // The hosted AI for the Ask tab: the main provider and a backup ('gemini', 'groq' or 'none'),
   // each with its own key and model (blank for the default). Keys are stored here in plain text
   // (they have to be sent to the provider), in a file only this user can read.
-  ai: { provider: 'gemini', backup: 'groq', models: { groq: '', gemini: '' }, keys: { groq: '', gemini: '' } }
+  ai: { provider: 'gemini', backup: 'groq', models: { groq: '', gemini: '' }, keys: { groq: '', gemini: '' } },
+  // The weekly summary by email, sent through Gmail after each Sunday's snapshot. The app password
+  // is stored here like the AI keys and never sent back to the page.
+  email: { user: '', pass: '', to: [] }
 };
 
 export function loadConfig(dir) {
@@ -39,6 +42,7 @@ export function loadConfig(dir) {
       buttons: { ...DEFAULTS.companion.buttons, ...saved.companion?.buttons }
     },
     safety: { foh: { ...saved.safety?.foh }, mon: { ...saved.safety?.mon } },
+    email: { ...DEFAULTS.email, ...saved.email, to: [...(saved.email?.to || [])] },
     ai: { ...DEFAULTS.ai, ...saved.ai, models: { ...DEFAULTS.ai.models, ...saved.ai?.models }, keys: { ...DEFAULTS.ai.keys, ...saved.ai?.keys } }
   };
   // 4.3 saved one model for the one provider.
@@ -55,9 +59,9 @@ export function loadConfig(dir) {
 
 export function saveConfig(dir, cfg) {
   fs.mkdirSync(dir, { recursive: true });
-  const { port, consoles, pins, companion, safety, ai } = cfg;
+  const { port, consoles, pins, companion, safety, ai, email } = cfg;
   const file = path.join(dir, 'config.json');
-  fs.writeFileSync(file, JSON.stringify({ port, consoles, pins, companion, safety, ai }, null, 2), { mode: 0o600 });
+  fs.writeFileSync(file, JSON.stringify({ port, consoles, pins, companion, safety, ai, email }, null, 2), { mode: 0o600 });
   fs.chmodSync(file, 0o600); // the mode above only applies when the file is new
 }
 
