@@ -106,7 +106,7 @@ Smaller items from earlier work, not yet started:
 
 - [ ] Install-day self-test: one button that checks both consoles, Companion, the Mac and the AI keys, and reports what’s wrong
 - [ ] Restore from snapshot: put a console back to an after-service snapshot, as a plan
-- [ ] Weekly team message: send the weekly summary of changes to the sound team
+- [ ] Weekly team message: send the weekly summary of changes to the sound team's iMessage group chat. The Mac mini sends it through the Messages app (AppleScript, no extra software), as a short message pointing to the full list on the History tab. Needs: the Mac signed in to Messages with an Apple ID that's in the group (ideally a church account), and macOS permission for the bridge to control Messages
 - [ ] Weekly pull request for the audio explorer site with that week’s changes
 - [ ] Add the AI account instructions to the audio explorer site
 

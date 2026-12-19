@@ -19,12 +19,15 @@ _Read this first in every session; update it in every pull request. Newest entri
 3. Waves from Ask, including opening SuperRack if it isn't running (`docs/roadmap.md`, feature 1). One pull request.
 4. Then the roadmap's order, each needing its decision first: linking channels, scenes with routing, processing, Ask at the centre with flows.
 
+Also on the list: the weekly summary to the team's iMessage group chat (roadmap, Other open items). At church, note which Apple ID the Mac mini's Messages app is signed in to, and whether it's in the group.
+
 Small things noticed: on the laptop, the "Find consoles" button in Settings sits tight against the text above it.
 
 ## Recent work
 
 | Date | Change | Pull request / commit |
 |---|---|---|
+| 2026-12-19 | Decided: the weekly summary goes to the team's iMessage group chat (not built yet) | this PR |
 | 2026-12-18 | CLAUDE.md, this status file, the roadmap in the repo, handoff skill | this PR |
 | 2026-12-18 | CI: tests on Linux and macOS, house-rule checks, UI taste check; Node 20 test fix | shawn-kg/church-audio-bridge#1 |
 | 2026-12-18 | Mutes worded Muted / Unmuted | dd415af |
