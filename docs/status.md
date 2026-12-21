@@ -2,20 +2,41 @@
 
 _Read this first in every session; update it in every pull request. Newest entries at the top of "Recent work"._
 
-## Where things stand (2026-12-18)
+## Where things stand (2026-12-21)
 
 - Phases 4.0–4.6 are done: live view, Start up, Levels, Troubleshoot, Ask (simple reader plus Gemini/Groq), names, colours, scenes, one plan for both consoles, 5-hour PIN session, Muted/Unmuted wording.
-- **Tested against the simulator only.** The first visit to church with the real X32s is next (phase 4.5 verification). Use `docs/church-setup.md`.
+- **First church test done (2026-12-19), with the real X32s.** It found the problems fixed in "Church test fixes" below; those fixes are tested against the simulator only and need trying at church again.
 - The repo is public. `main` is protected by the "Protect Main" ruleset: pull request required, five CI checks required.
-- 99 tests pass on Node 20 and 22 (Linux) and Node 22 (macOS).
+- 107 tests pass locally on Node 22 (CI runs Node 20 and 22 on Linux, Node 22 on macOS).
+
+## Church test fixes (2026-12-21), to try at church
+
+What the owner saw at church on 2026-12-19, and what changed:
+
+| Seen at church | Cause | Fix |
+| --- | --- | --- |
+| Gemini: error 400 "Function call is missing a thought_signature" | Gemini's thinking models sign each tool call; the bridge rebuilt the turn without the signature | The assistant turn goes back with Gemini's own parts, unchanged |
+| Groq: 404 "llama-3.3-70b-versatile does not exist" | Groq retired it (2026-08-16) | Default is now `openai/gpt-oss-120b`; Gemini's is `gemini-flash-latest` |
+| (both) | Models will keep being retired | On "not found"/"deprecated" the bridge lists the provider's models, picks one, retries, saves it and says so |
+| "Rename ch 13 to X and ch 14 to Y" not understood by the simple reader | It read one name per request | Several renames in one sentence (`namesOf` in `src/ai/parse.js`) |
+| "What's in Yellow's mix?" (an Ask example) not understood | Only the AI could answer questions | The simple reader answers it from `get_mix`; a test checks every Ask example is understood |
+| A rename changed the desk but said it couldn't confirm, and the Status channel list kept the old name | **Not known for sure.** The bridge read the name back once (1.5 s) and the reply either didn't come or was the old name. The X32 doesn't report a change back to whoever made it, so the bridge's copy stayed old | Reads back up to 3 times over a few seconds, ignores padding on names, and reads unconfirmed settings again 3 s and 8 s later |
+| Undo didn't work (the list still said "undone") | Same stale copy: Undo checked the bridge's copy, saw the old value, decided someone had changed it since and skipped it, then marked it undone anyway | Undo asks the desk first; it's only marked undone when nothing failed; the message says what was put back, left alone or didn't land |
+| Levels showed the old name | Levels put the stage list's name ("Red") before the desk's own name | The desk's name first; the stage list only fills a blank or "Ch 13" |
+| Stream Deck presses didn't work; Companion asked for a certificate | Companion's **HTTPS** server was turned on; the bridge needs only the **HTTP API** (on by default, same port as Companion's page). Also, Companion answers 204 "No control" for an empty location and the bridge took that as success | Plain errors for: no button there, HTTP API off, wrong address, https. **Test Companion** button in Settings (presses nothing). Setup guide corrected |
+
+At church next time:
+- Rename one channel from Ask and see it confirm, then Undo it and see the old name come back. If it still says it couldn't confirm, copy that change's file from the `undo` folder in the data folder: its `readBack` shows whether the desk answered with the old name or not at all. Also `bridge.log`.
+- Settings → Companion → **Test Companion**, then press each Start up button once.
+- Settings → Test on Gemini and Groq.
 
 ## Next
 
-1. **Church test** (owner, at church): install, connect both desks, set the PIN, run the first checks in `docs/church-setup.md`. Also check:
+1. **Church test again** (owner, at church): the fixes above, plus what wasn't reached last time:
    - moving a fader and pressing a mute on each desk shows on the page within a few seconds (the monitor desk is on Wi-Fi);
    - the bridge reports SuperRack as running when it's open (it looks for a process named "SuperRack Performer");
    - the Waves button in Settings points at the right Stream Deck button, and whether that button opens SuperRack itself.
-2. Fix whatever the church test finds.
+2. Simplify the page around Ask (the owner's direction after the church test; see `docs/roadmap.md`, Ask at the centre).
 3. Waves from Ask, including opening SuperRack if it isn't running (`docs/roadmap.md`, feature 1). One pull request.
 4. Then the roadmap's order, each needing its decision first: linking channels, scenes with routing, processing, Ask at the centre with flows.
 
@@ -27,7 +48,8 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
-| 2026-12-19 | The installer keeps settings and history in `~/Library/Application Support/church-audio-bridge`, outside the app folder; install and update with git. CI installs, updates and uninstalls on macOS | this PR |
+| 2026-12-21 | Church test fixes: Gemini thought signatures, current default models and self-healing model choice, several renames and "what's in X's mix" in the simple reader, read-back retries, desk names on Levels, Companion errors and Test button | this PR |
+| 2026-12-19 | The installer keeps settings and history in `~/Library/Application Support/church-audio-bridge`, outside the app folder; install and update with git. CI installs, updates and uninstalls on macOS | shawn-kg/church-audio-bridge#5 |
 | 2026-12-19 | `docs/` is now the master copy of the roadmap, design and church setup guide; the Claude Docs are no longer updated. The design doc lists what changed since it was written | shawn-kg/church-audio-bridge#4 |
 | 2026-12-19 | Weekly summary emailed through Gmail after each Sunday's snapshot; Settings section, test button, History button | shawn-kg/church-audio-bridge#3 |
 | 2026-12-18 | CLAUDE.md, this status file, the roadmap in the repo, handoff skill | shawn-kg/church-audio-bridge#2 |
@@ -37,6 +59,9 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 | 2026-12 | Phase 4.6: names, colours, scenes; one plan for both consoles; plain wording | de7bfa7 … 656d17a |
 
 ## Things learned
+
+- Companion's HTTP API (Settings → Protocols, on by default) answers on the same port as its web page. 200 "ok" = pressed, **204 "No control" = nothing at that location**, 403 = the API is off. Its `/style` route is a POST that changes the button, so it can't be used to check one; the Test button reads a custom variable instead. The HTTPS server is separate and not needed.
+- Gemini thinking models return `thoughtSignature` on function-call parts and refuse the next turn without it. AI model names get retired every few months (Groq's `llama-3.3-70b-versatile` on 2026-08-16).
 
 - Gmail only accepts an app password over SMTP, and only offers app passwords once 2-Step Verification is on for the account.
 

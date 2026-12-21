@@ -256,12 +256,14 @@
           <div class="confirm-kinds" id="confirm_mon"></div>
         </fieldset>
         <h3>Companion (Stream Deck)</h3>
-        <p class="note">Where Companion runs on this Mac, and where each Stream Deck button is, as page/row/column (for example 1/0/2). To check on the Mac mini.</p>
+        <p class="note">Where Companion runs on this Mac, and where each Stream Deck button is, as page/row/column (for example 1/0/2; rows and columns count from 0). Companion's <b>HTTP API</b> (Companion Settings → Protocols) must be on; it is by default. Companion's HTTPS server and certificate aren't needed: leave them off.</p>
         <label>Companion address <input name="companionUrl" placeholder="http://127.0.0.1:8000" autocomplete="off"></label>
         <label>Load Sunday Scene button <input name="b_loadSunday" placeholder="page/row/column" autocomplete="off"></label>
         <label>Load English Ears button <input name="b_englishEars" placeholder="page/row/column" autocomplete="off"></label>
         <label>Load Malayalam Ears button <input name="b_malayalamEars" placeholder="page/row/column" autocomplete="off"></label>
         <label>Waves button <input name="b_waves" placeholder="page/row/column" autocomplete="off"></label>
+        <p class="note" id="companion-msg" role="status">Save, then test. The test presses nothing.</p>
+        <button id="companion-test" class="btn" type="button">Test Companion</button>
         <h3>Weekly summary email</h3>
         <p class="note">After each Sunday's after-service snapshot, the list of what changed on the desks is emailed to the team from a Gmail account. Use the church's shared Gmail, not a volunteer's.</p>
         <details class="howto">

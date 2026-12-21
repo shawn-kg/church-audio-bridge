@@ -102,6 +102,29 @@ test('apply writes, confirms on the console, logs as the bridge, and undo puts i
   }
 });
 
+test("undo asks the desk what it holds, so a stale copy (the rename seen at church) doesn't block it", async () => {
+  const sim = await new X32Sim({ port: 0 }).start();
+  const client = new X32Client({ id: 'foh', label: 'FOH X32', host: `127.0.0.1:${sim.port}`, timing: fast });
+  client.start();
+  try {
+    await until(() => client.synced);
+    const applier = new Applier({ clients: new Map([['foh', client]]), dir: tmp() });
+    const plan = checkPlan([{ console: 'foh', path: '/ch/13/config/name', value: 'Alexa', what: 'Ch 13 name' }], (c, p) => client.get(p));
+    const r = await applier.apply(plan.allowed, { title: 'rename', by: 'team PIN' });
+    assert.equal(r.landed, true);
+    // As at church: the desk has the new name but the bridge's copy still holds the old one.
+    client.values.set('/ch/13/config/name', 'Ch 13');
+    const u = await applier.undo(r.undoId, 'team PIN');
+    assert.equal(u.results[0].status, 'restored');
+    assert.equal(sim.values.get('/ch/13/config/name'), 'Ch 13');
+    assert.deepEqual([u.restored, u.skipped, u.failed, u.undone], [1, 0, 0, true]);
+    assert.equal(applier.recent()[0].undone.restored, 1);
+  } finally {
+    client.stop();
+    await sim.stop();
+  }
+});
+
 test('over HTTP: a plan needs the team PIN, and the override PIN when the service lock is on', async () => {
   const foh = await new X32Sim({ port: 0, name: 'FOH' }).start();
   const mon = await new X32Sim({ port: 0, name: 'MON' }).start();

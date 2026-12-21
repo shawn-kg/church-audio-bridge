@@ -62,7 +62,7 @@ export async function runAgent({ question, provider, ctx, history = [], limits =
         if (ac.signal.aborted) { stopped = 'time'; break; }
         throw e;
       }
-      messages.push({ role: 'assistant', text: reply.text || '', toolCalls: reply.toolCalls || [] });
+      messages.push({ role: 'assistant', text: reply.text || '', toolCalls: reply.toolCalls || [], ...(reply.raw ? { raw: reply.raw } : {}) });
       if (!reply.toolCalls?.length) { answer = (reply.text || '').trim(); break; }
       const results = [];
       for (const c of reply.toolCalls) {

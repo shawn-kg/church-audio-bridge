@@ -92,8 +92,10 @@ The **Ask** tab (`POST /api/ask {text}`) needs the team PIN (or an unlocked brow
 
 | Provider | API | Default model | Key from |
 | --- | --- | --- | --- |
-| Groq | OpenAI-style chat completions with tools | `llama-3.3-70b-versatile` | console.groq.com/keys |
-| Google Gemini | `generateContent` with function declarations (schemas cut to the subset Gemini takes; the bridge checks every input itself anyway) | `gemini-2.5-flash` | aistudio.google.com/apikey |
+| Groq | OpenAI-style chat completions with tools | `openai/gpt-oss-120b` (was `llama-3.3-70b-versatile`, retired by Groq in August 2026) | console.groq.com/keys |
+| Google Gemini | `generateContent` with function declarations (schemas cut to the subset Gemini takes; the bridge checks every input itself anyway) | `gemini-flash-latest`, Google's moving alias for its current Flash (was `gemini-2.5-flash`) | aistudio.google.com/apikey |
+
+Models get retired every few months. When the saved model answers "not found" or "deprecated", the provider asks the API for its current model list, picks one (Gemini: the newest plain `gemini-N-flash`, then `gemini-flash-latest`; Groq: `gpt-oss-120b`, then Llama 4, Qwen 3, Kimi K2), retries once, and the server saves the new name in Settings and says so on the page. Gemini's thinking models attach a `thoughtSignature` to each function call; the assistant turn is sent back with Gemini's own parts, unchanged, or the next round fails with error 400.
 
 Errors come back in plain words ("the API key was refused", "the free limit was reached; wait a minute", "couldn't reach Groq (no internet?)") so Ask can fall back to the simple reader.
 

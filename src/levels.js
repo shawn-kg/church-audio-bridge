@@ -51,7 +51,12 @@ export function listMixes(consoles) {
 
 export const mixOf = (id, consoles) => listMixes(consoles).find(m => m.id === id);
 
-const channelName = (client, ch) => CHANNELS[ch]?.name || client.get(`/ch/${two(ch)}/config/name`) || `Channel ${ch}`;
+// The desk's own name first, so a rename shows straight away; the stage list only fills a blank.
+const channelName = (client, ch) => {
+  const v = client.get(`/ch/${two(ch)}/config/name`);
+  const own = typeof v === 'string' ? v.trim() : '';
+  return (own && !/^ch\s*\d+$/i.test(own) ? own : '') || CHANNELS[ch]?.name || `Channel ${ch}`;
+};
 const auxName = (client, a) => (a === 5 || a === 6 ? `Spotify ${a === 5 ? 'L' : 'R'}` : client.get(`/auxin/${two(a)}/config/name`) || '');
 
 /**
