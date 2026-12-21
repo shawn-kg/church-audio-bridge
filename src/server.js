@@ -14,7 +14,7 @@ import { diagnose, PROBLEMS, p16Choices, traceChoices } from './troubleshoot.js'
 import { parse } from './ai/parse.js';
 import { PROVIDERS, providerFor, providersFrom } from './ai/providers.js';
 import { runAgent, isProviderTrouble } from './ai/agent.js';
-import { runTool, toolSpecs } from './ai/tools.js';
+import { runTool, toolSpecs, describeMix } from './ai/tools.js';
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { GROUPS, buildSetup } from './setups.js';
 import { listMixes, strips, buildLevels } from './levels.js';
@@ -23,7 +23,7 @@ import { limitsFor, cleanSafety, CONFIRM_KINDS } from './safety/limits.js';
 import { macChecks } from './mac.js';
 import { sendEmail, parseRecipients, EMAIL_OK, summaryEmail } from './email.js';
 import { sceneList, sceneChanges, findScenes } from './scenes.js';
-import { press } from './companion.js';
+import { press, check as checkCompanion } from './companion.js';
 import crypto from 'node:crypto';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
@@ -178,6 +178,20 @@ export function createServer(ctx) {
     const gate = serviceGate(checked, lockState().on);
     return { id, title: setup.title, steps: setup.steps || [], changes: checked.allowed, refused: checked.refused, confirmLive: gate.confirm, confirmText: gate.confirmText };
   }
+
+  /**
+   * Options for the AI providers. When a provider retires the saved model and the bridge
+   * switches to a current one, the new name is saved, so Settings shows it and the next
+   * question goes straight there.
+   */
+  const aiOpts = () => ({
+    ...ctx.aiOptions,
+    onModel: (id, to) => {
+      ctx.config.ai.models[id] = to;
+      try { saveConfig(ctx.dataDir, ctx.config); } catch { /* still works for this run */ }
+    }
+  });
+  const switchedNote = p => (p.switched ? `${p.name} no longer offers ${p.switched.from}, so the bridge switched to ${p.switched.to} and saved it in Settings.` : '');
 
   /** What the assistant's tools run with: the live consoles, the lock, limits, history, and makePlan. */
   const toolCtx = () => {
@@ -477,8 +491,21 @@ export function createServer(ctx) {
           const bad = checks.find(c => c.status === 'problem');
           if (bad) return send(res, 409, { error: `Not turning Waves on yet: ${bad.detail}` });
         }
-        await press(ctx.config.companion.url, loc);
+        try {
+          await press(ctx.config.companion.url, loc);
+        } catch (e) {
+          return send(res, 502, { error: e.message });
+        }
         return send(res, 200, { ok: true });
+      }
+
+      // Settings → Companion → Test: reachable, HTTP API on, locations well formed. Presses nothing.
+      if (route === 'POST /api/companion/test') {
+        const body = await readJson(req);
+        if (!authorized(req, body)) return denied(res);
+        const url = typeof body.url === 'string' && body.url.trim() ? body.url.trim() : ctx.config.companion.url;
+        if (!/^https?:\/\/[^\s/]+(?::\d+)?\/?$/i.test(url)) return send(res, 400, { error: 'Write the address like http://127.0.0.1:8000' });
+        return send(res, 200, await checkCompanion(url, ctx.config.companion.buttons));
       }
 
       if (route === 'GET /api/waves-check') {
@@ -488,7 +515,7 @@ export function createServer(ctx) {
         const rows = [];
         for (let ch = 8; ch <= 16; ch++) {
           const db = foh.channelLevelDb(ch);
-          rows.push({ ch, name: CHANNELS[ch]?.name, db: db === null ? null : Number.isFinite(db) ? Math.round(db) : null, signal: db !== null && db > -60 });
+          rows.push({ ch, name: foh.get(`/ch/${String(ch).padStart(2, '0')}/config/name`)?.trim() || CHANNELS[ch]?.name, db: db === null ? null : Number.isFinite(db) ? Math.round(db) : null, signal: db !== null && db > -60 });
         }
         return send(res, 200, { rows });
       }
@@ -549,7 +576,7 @@ export function createServer(ctx) {
         if (text.length > 500) return send(res, 400, { error: 'Keep it under 500 characters.' });
 
         const failed = [];
-        const list = body.simple ? [] : providersFrom(ctx.config.ai, ctx.aiOptions);
+        const list = body.simple ? [] : providersFrom(ctx.config.ai, aiOpts());
         if (list.length) {
           // A short conversation, so the AI can ask "whose mix?" and get the answer. Only the
           // questions and answers are kept (15 minutes, in memory), not the tool results.
@@ -572,7 +599,7 @@ export function createServer(ctx) {
                 replacedPlans: Math.max(0, r.plans.length - 1),
                 looked: r.calls.filter(c => !c.name.startsWith('propose_')).length,
                 stopped: r.stopped,
-                notice: failed.length ? `${failed.join(' ')} ${provider.name} answered instead.` : null,
+                notice: [failed.length ? `${failed.join(' ')} ${provider.name} answered instead.` : '', switchedNote(provider)].filter(Boolean).join(' ') || null,
                 conversation: convId
               });
             } catch (e) {
@@ -586,6 +613,16 @@ export function createServer(ctx) {
         const p = parse(text);
         const out = { kind: p.kind, understood: p.understood, notUnderstood: p.notUnderstood, by: 'parser', notice: failed.length ? `The AI couldn't answer (${failed.join(' ')}), so the simple reader did.` : null };
         if (p.kind === 'troubleshoot') return send(res, 200, { ...out, query: p.query });
+        if (p.kind === 'mix') {
+          // A question, so an answer: what the get_mix tool sees, in plain words.
+          const parts = [];
+          for (const bus of p.buses) {
+            const r = runTool('get_mix', { console: p.console, bus }, toolCtx());
+            if (!r.ok) return send(res, 200, { ...out, kind: 'unknown', notUnderstood: [r.error] });
+            parts.push(describeMix(r.result, p.buses.length > 1 ? `${p.label} (mix ${bus})` : p.label));
+          }
+          return send(res, 200, { ...out, kind: 'answer', answer: parts.join('\n\n') });
+        }
         if (p.kind === 'scene') {
           const consoles = { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') };
           const ask = why => send(res, 200, { ...out, kind: 'unknown', notUnderstood: [why] });
@@ -668,12 +705,12 @@ export function createServer(ctx) {
         if (!toolLimiter()) return send(res, 429, { error: 'Too many requests; wait a minute.' });
         const id = body.provider || ctx.config.ai.provider;
         if (!PROVIDERS[id]) return send(res, 400, { error: 'Pick a provider to test' });
-        const provider = providerFor(ctx.config.ai, id, ctx.aiOptions);
+        const provider = providerFor(ctx.config.ai, id, aiOpts());
         if (!provider) return send(res, 409, { error: `Save the ${PROVIDERS[id].label} API key first.` });
         const started = Date.now();
         try {
           const r = await provider.chat({ system: 'Reply with the single word OK.', messages: [{ role: 'user', text: 'Are you there?' }], tools: [], signal: AbortSignal.timeout(20000) });
-          return send(res, 200, { ok: true, provider: provider.name, model: provider.model, reply: String(r.text || '').slice(0, 80), ms: Date.now() - started });
+          return send(res, 200, { ok: true, provider: provider.name, model: provider.model, reply: String(r.text || '').slice(0, 80), ms: Date.now() - started, ...(provider.switched ? { switched: switchedNote(provider) } : {}) });
         } catch (e) {
           return send(res, 502, { error: e.message });
         }

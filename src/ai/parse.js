@@ -12,6 +12,8 @@
 //   "make the keys blue", "colour dca 3 red" → scribble-strip colours
 //   "recall the Sunday scene on the FOH"     → a scene recall (the server finds the slot)
 //   "save the monitor scene as Youth night"  → a scene save
+//   "rename ch 13 to Alexa and ch 14 to Matt" → several names at once
+//   "What's in Yellow's mix?"                 → what is sent into that mix (read only)
 //
 // It never builds a console path itself: what it understands goes to propose_changes (or
 // troubleshoot) like any other caller, so the same checks, rules, PIN and read-back apply.
@@ -280,6 +282,58 @@ function nameOf(raw, s) {
   return { kind: 'changes', title, input: { title, changes: EACH(cid).map(con => ({ console: con, target: r.targets[0], setting: 'name', name, reason: title })) }, understood: [`${good[0].label} on ${ON(cid || 'foh')}: name it "${name}"`], notUnderstood: [] };
 }
 
+const STRIP = String.raw`(?:the )?(?:channel|ch\.?|dca|bus|mix|matrix|mtx|aux ?in(?:put)?) ?\d{1,2}`;
+// Where a second rename starts: "... and channel 14 to Matt", ", 14 to Matt", "; then name dca 2 Band".
+const NEXT_NAME = new RegExp(`\\s*(?:,|;|\\band\\b|&)\\s*(?:then\\s+)?(?=(?:(?:re)?name\\s+|call\\s+|label\\s+)?(?:${STRIP}|\\d{1,2}(?:'s)?\\s+(?:to|as)\\b))`, 'g');
+
+/**
+ * Several renames in one go: "rename channel 13 to Alexa and channel 14 to Matt",
+ * "name ch 1 Lead, ch 2 Alto and ch 3 Tenor on both". Each part is read by nameOf; a console
+ * said once at the very end goes with every part.
+ */
+function namesOf(raw, s) {
+  if (!/\b(?:re)?name|\bcall\b|\blabel\b/.test(s)) return null;
+  const cuts = [...s.matchAll(NEXT_NAME)];
+  if (!cuts.length) return null;
+  const rawN = raw.replace(/\s+/g, ' ').trim();
+  if (rawN.length !== s.length) return null; // can't line the typed case up with the text
+  const pieces = [];
+  let at = 0;
+  for (const c of cuts) { pieces.push([rawN.slice(at, c.index), s.slice(at, c.index)]); at = c.index + c[0].length; }
+  pieces.push([rawN.slice(at), s.slice(at)]);
+  const tail = s.match(CONSOLE_TAIL);
+  const out = { kind: 'changes', understood: [], notUnderstood: [], changes: [] };
+  const verb = (s.match(/^(?:please |can you |could you |i want to |let's )?((?:re)?name|call|label)\b/) || [])[1] || 'rename';
+  for (let [r, p] of pieces) {
+    // "14 to Matt" → "rename channel 14 to Matt"; "channel 14 to Matt" → "rename channel 14 to Matt".
+    if (/^\d/.test(p)) { p = `channel ${p}`; r = `channel ${r}`; }
+    if (!/^(?:please |can you |could you |i want to |let's )?(?:(?:re)?name|call|label|change|set|make|update)\b/.test(p)) {
+      const v = verb === 'name' || verb === 'call' || verb === 'label' ? verb : 'rename';
+      p = `${v} ${p}`; r = `${v} ${r}`;
+    }
+    if (tail && !CONSOLE_TAIL.test(p)) { p += tail[0]; r += tail[0]; }
+    const one = nameOf(r, p);
+    if (!one) { out.notUnderstood.push(r.trim()); continue; }
+    if (one.kind !== 'changes') { out.notUnderstood.push(...one.notUnderstood); continue; }
+    out.changes.push(...one.input.changes);
+    out.understood.push(...one.understood);
+  }
+  if (!out.changes.length) return { kind: 'unknown', understood: [], notUnderstood: out.notUnderstood };
+  const title = raw.trim().replace(/\s+/g, ' ').slice(0, 70);
+  for (const c of out.changes) c.reason = title;
+  return { kind: 'changes', title, input: { title, changes: out.changes }, understood: out.understood, notUnderstood: out.notUnderstood };
+}
+
+/** "What's in Yellow's mix?", "what is in the left wedge", "show me Joji's in-ear" → a read-only look at a mix. */
+function mixQuestionOf(s) {
+  if (!/^(?:(?:what'?s|what is|what are|whats|who'?s|who is|show(?: me)?|list|tell me)\b|is there\b|how (?:is|does)\b)/.test(s) && !/\?$/.test(s)) return null;
+  if (!/\b(?:in|into|on|of)\b/.test(s) && !/\bshow|list\b/.test(s)) return null;
+  const c = contextOf(s.replace(/\?$/, ''));
+  if (!c.ctx || c.ctx.console !== 'mon') return null;
+  const buses = Array.isArray(c.ctx.bus) ? c.ctx.bus : [c.ctx.bus];
+  return { kind: 'mix', console: 'mon', buses, label: c.ctx.label, understood: [`What's in ${c.ctx.label}`], notUnderstood: [] };
+}
+
 /** "make the keys blue", "colour channel 8 red (inverted)" → scribble-strip colours. */
 function colourOf(raw, s0) {
   const where = consoleOf(s0);
@@ -376,6 +430,7 @@ function problemOf(s) {
  * @returns {{kind: 'changes', title: string, input: object, understood: string[], notUnderstood: string[]}
  *   | {kind: 'scene', scenes: Array<{action: 'recall'|'save', console?: 'foh'|'mon'|'both', slot?: number, name?: string}>, understood: string[], notUnderstood: string[]}
  *   | {kind: 'troubleshoot', query: object, understood: string[], notUnderstood: string[]}
+ *   | {kind: 'mix', console: 'mon', buses: number[], label: string, understood: string[], notUnderstood: string[]}
  *   | {kind: 'unknown', understood: string[], notUnderstood: string[]}}
  */
 export function parse(text) {
@@ -386,7 +441,10 @@ export function parse(text) {
 
   for (const [re, why] of NOT_HERE) if (re.test(s0)) return { kind: 'unknown', understood: [], notUnderstood: [why] };
 
-  const labelled = sceneOf(raw, s0) || nameOf(raw, s0) || colourOf(raw, s0);
+  const asked = mixQuestionOf(s0);
+  if (asked) return asked;
+
+  const labelled = sceneOf(raw, s0) || namesOf(raw, s0) || nameOf(raw, s0) || colourOf(raw, s0);
   if (labelled) return labelled;
 
   const problem = problemOf(s0);

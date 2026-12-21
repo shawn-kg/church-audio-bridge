@@ -664,7 +664,7 @@
       const { ai } = await api('/api/ask');
       $('#ask-who').textContent = ai.length
         ? `Answers come from ${ai[0]}${ai[1] ? ` (${ai[1]} as backup)` : ''}, and the simple reader when neither can.`
-        : 'No AI is set up (Settings), so the simple reader answers: faders, mutes, sends and the Troubleshoot checks.';
+        : 'No AI is set up (Settings), so the simple reader answers: faders, mutes, sends, names, colours, scenes, what is in a mix, and the Troubleshoot checks.';
     } catch { /* offline */ }
   }
   function bubble(cls, text, ...extra) {
@@ -703,7 +703,7 @@
       const notice = r.notice ? el('span', 'notice', r.notice) : null;
       if (r.kind === 'answer') {
         conversation = r.conversation;
-        const bits = [`${r.by}`];
+        const bits = [r.by === 'parser' ? 'Simple reader' : r.by];
         if (r.looked) bits.push(`looked at the consoles ${r.looked} time${r.looked === 1 ? '' : 's'}`);
         if (r.replacedPlans) bits.push('only its last plan is shown');
         bubble('a', r.answer, el('span', 'meta', bits.join(' · ')), notice);
@@ -874,7 +874,7 @@
     $('#ai-msg').textContent = `Asking ${p.label}…`;
     try {
       const r = await act('/api/ai/test', { provider: p.id });
-      aiMsg(`${r.provider} (${r.model}) answered in ${(r.ms / 1000).toFixed(1)} s.`);
+      aiMsg(`${r.provider} (${r.model}) answered in ${(r.ms / 1000).toFixed(1)} s.${r.switched ? ` ${r.switched}` : ''}`);
     } catch (e) { aiMsg(e.message, true); }
   }
 
@@ -960,6 +960,21 @@
       msg.textContent = e.message;
     } finally { btn.disabled = false; }
   }
+  $('#companion-test').addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    const m = $('#companion-msg');
+    m.className = 'msg';
+    m.textContent = 'Asking Companion…';
+    btn.disabled = true;
+    try {
+      const r = await act('/api/companion/test', { url: $('#setup-form').companionUrl.value });
+      const names = { loadSunday: 'Load Sunday Scene', englishEars: 'English Ears', malayalamEars: 'Malayalam Ears', waves: 'Waves' };
+      const bad = Object.entries(r.buttons || {}).filter(([, b]) => b.ok === false).map(([k, b]) => `${names[k] || k}: ${b.message}`);
+      m.className = `msg ${r.ok && !bad.length ? 'ok' : 'err'}`;
+      m.textContent = [r.message, ...bad].join(' ');
+    } catch (err) { m.className = 'msg err'; m.textContent = err.message; }
+    finally { btn.disabled = false; }
+  });
   $('#email-test').addEventListener('click', e => emailAction('/api/email/test', e.currentTarget, $('#email-test-msg'), r => `Sent to ${r.to.join(', ')}. Check the inbox (and spam, the first time).`));
   $('#email-summary').addEventListener('click', e => emailAction('/api/email/summary', e.currentTarget, $('#email-sum-msg'), r => `Emailed to ${r.to.join(', ')}.`));
 

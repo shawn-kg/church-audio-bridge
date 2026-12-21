@@ -245,3 +245,24 @@ test('names, colours and scenes', () => {
   assert.deepEqual(nm('set dca 2s name to Band on the foh'), [['foh', 'dca/2', 'Band']]);
   assert.deepEqual(nm('change the colour of ch 4 to green on both'), [['foh', 'ch/4', 'green'], ['mon', 'ch/4', 'green']]);
 });
+
+test('several renames in one sentence, and the console said once at the end goes with each', () => {
+  const names = t => parse(t).input?.changes.map(c => [c.console, c.target, c.name]);
+  assert.deepEqual(names('Rename channel 13 to Alexa and channel 14 to Matt'), [['foh', 'ch/13', 'Alexa'], ['foh', 'ch/14', 'Matt']]);
+  assert.deepEqual(names('name channel 13 Alexa and channel 14 Matt'), [['foh', 'ch/13', 'Alexa'], ['foh', 'ch/14', 'Matt']]);
+  assert.deepEqual(names('rename channel 13 to Alexa and 14 to Matt'), [['foh', 'ch/13', 'Alexa'], ['foh', 'ch/14', 'Matt']]);
+  assert.deepEqual(names("change channel 13's name to Alexa and channel 14's name to Matt"), [['foh', 'ch/13', 'Alexa'], ['foh', 'ch/14', 'Matt']]);
+  assert.deepEqual(names('rename ch 1 to Lead, ch 2 to Alto and dca 3 to Band on the monitor desk'), [['mon', 'ch/1', 'Lead'], ['mon', 'ch/2', 'Alto'], ['mon', 'dca/3', 'Band']]);
+  // "and" inside a name isn't a second rename.
+  assert.equal(parse('rename channel 5 to Rock and Roll').kind, 'unknown', '13 characters is too long, and it is one name');
+  assert.deepEqual(names('rename channel 5 to Bass & Keys'), [['foh', 'ch/5', 'Bass & Keys']]);
+});
+
+test('every example on the Ask page is understood by the simple reader', () => {
+  const html = fs.readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+  const chips = [...html.matchAll(/<button type="button" class="chip">([^<]+)<\/button>/g)].map(m => m[1].replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&'));
+  assert.ok(chips.length >= 8);
+  for (const c of chips) assert.notEqual(parse(c).kind, 'unknown', c);
+  assert.deepEqual(parse("What's in Yellow's mix?"), { kind: 'mix', console: 'mon', buses: [8], label: "Yellow's in-ear", understood: ["What's in Yellow's in-ear"], notUnderstood: [] });
+  assert.equal(parse('what is in the wedges?').buses.length, 2);
+});

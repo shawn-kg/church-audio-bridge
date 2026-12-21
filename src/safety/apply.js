@@ -19,7 +19,27 @@ import crypto from 'node:crypto';
 
 const pad = n => String(n).padStart(3, '0');
 const sceneBase = n => `/-show/showfile/scene/${pad(n)}`;
-const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.002 : a === b);
+// Names come back from some firmware padded with spaces or NULs: compare what's visible.
+const text = v => String(v).replace(/[\s\0]+$/, '');
+const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.002
+  : typeof a === 'string' && typeof b === 'string' ? text(a) === text(b) : a === b);
+
+/**
+ * Read a setting back until it shows the value just sent. A real X32 can answer a query before it
+ * has taken in the write just before it (names especially), and a reply can be lost on Wi-Fi, so
+ * one read isn't enough: try three times over a few seconds.
+ */
+export async function readUntil(client, path, want, { tries = 3, gapMs = 300 } = {}) {
+  let got;
+  for (let i = 0; i < tries; i++) {
+    if (i) await new Promise(r => setTimeout(r, gapMs * i));
+    got = await client.readBack(path);
+    if (same(got, want)) return got;
+  }
+  // The console's own change report may have come in meanwhile.
+  const mirrored = client.get(path);
+  return same(mirrored, want) ? mirrored : got;
+}
 
 export class Applier {
   /**
@@ -62,10 +82,13 @@ export class Applier {
       record.changes.push({ console: c.console, path: c.path, type: c.type, from, to: c.value, what: c.what });
       this._save(record); // saved before each write, so undo works even if the bridge stops mid-plan
       client.write(c.path, c.type, c.value);
-      const got = await client.readBack(c.path);
+      const got = await readUntil(client, c.path, c.value);
       results.push({ ...c, from, landed: same(got, c.value), readBack: got });
     }
     this._save(record);
+    // Anything not confirmed is read again a little later, so the bridge's copy (and the page)
+    // catches up even if the desk was slow to answer.
+    for (const r of results) if (!r.landed && !r.action) this._recheck(r.console, r.path);
     return { undoId: id, results, landed: results.every(r => r.landed) };
   }
 
@@ -136,12 +159,19 @@ export class Applier {
       if (c.from === undefined) { results.push({ ...c, status: 'skipped', why: 'Its earlier value was never read.' }); continue; }
       if (!same(now, c.to)) { results.push({ ...c, status: 'skipped', why: 'It was changed again since, so it was left alone.' }); continue; }
       client.write(c.path, c.type, c.from);
-      const got = await client.readBack(c.path);
+      const got = await readUntil(client, c.path, c.from);
       results.push({ ...c, status: same(got, c.from) ? 'restored' : 'failed' });
     }
     record.undone = { time: new Date().toISOString(), by };
     this._save(record);
     return { results };
+  }
+
+  _recheck(cid, p) {
+    for (const ms of [3000, 8000]) {
+      const t = setTimeout(() => { const c = this.clients.get(cid); if (c?.status === 'online') c.readBack(p).catch?.(() => {}); }, ms);
+      t.unref?.();
+    }
   }
 
   load(id) {

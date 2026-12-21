@@ -54,7 +54,7 @@ Tell the team the PIN in person. Whoever has it can apply every kind of change t
 
 The Start up tab can press four Stream Deck buttons through Companion. It’s optional: without it, the page tells people to press them on the Stream Deck.
 
-1. In Companion, check that remote control over HTTP is allowed (Companion 3 calls it the HTTP API, in its Settings). Note Companion’s address, usually http://127.0.0.1:8000 on the Mac mini.
+1. In Companion’s web page, open **Settings → Protocols** and check **HTTP API** is on (it is by default). Note Companion’s address: the plain `http://` one its launcher window shows, usually http://127.0.0.1:8000 on the Mac mini. **Don’t turn on Companion’s HTTPS web server or make a certificate**: the bridge doesn’t use it.
 2. In Companion’s **Buttons** view, click each of these and note its location as page/row/column (for example `1/0/2`; rows and columns count from 0):
 
 | Button on the bridge | Stream Deck button | Location |
@@ -64,10 +64,10 @@ The Start up tab can press four Stream Deck buttons through Companion. It’s op
 | Malayalam Ears |  |  |
 | Waves |  |  |
 
-3. On the bridge’s **Settings → Companion**, enter the address and the four locations, and **Save**.
+3. On the bridge’s **Settings → Companion**, enter the address and the four locations, **Save**, then press **Test Companion** (it presses nothing). It should say Companion answered and its HTTP API is on.
 4. Outside a service, on the Start up tab, press each one once and watch the Stream Deck light up as if it were pressed by hand. Load Sunday Scene really loads the scene, so do it when that’s fine.
 
-If a press says Companion couldn’t be reached, check the address and the HTTP setting; nothing on the consoles changes when a press fails.
+If a press fails, the bridge says why: Companion couldn’t be reached (check the address and that Companion is running), its HTTP API is off (Settings → Protocols), or there is **no button at that location** (check page/row/column in Companion’s Buttons view; rows and columns count from 0). Nothing on the consoles changes when a press fails.
 
 ## AI accounts and keys
 

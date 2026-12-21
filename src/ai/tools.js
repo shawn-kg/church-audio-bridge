@@ -282,6 +282,9 @@ function outputsCarrying(c, bus) {
   return out;
 }
 
+/** The desk's own channel name, unless it is blank or just the default "Ch 13". */
+const ownName = v => (typeof v === 'string' && v.trim() && !/^ch\s*\d+$/i.test(v.trim()) ? v.trim() : null);
+
 function getMix({ console: cid, bus }, ctx) {
   const c = need(ctx.consoles, cid);
   const links = busLinks(c);
@@ -295,7 +298,7 @@ function getMix({ console: cid, bus }, ctx) {
     const tap = c.get(tapPath);
     sends.push({
       channel: ch,
-      name: c.get(`/ch/${two(ch)}/config/name`) || CHANNELS[ch]?.name || null,
+      name: ownName(c.get(`/ch/${two(ch)}/config/name`)) || CHANNELS[ch]?.name || null,
       send_on: c.get(`${p}/on`) === undefined ? null : !!c.get(`${p}/on`),
       level_db: db(c.get(`${p}/level`)),
       taken: tap === undefined ? null : TAPS[tap] ?? String(tap),
@@ -629,3 +632,25 @@ export function runTool(name, input, ctx) {
 
 /** The tool list as an AI provider wants it (name, description, input schema). */
 export const toolSpecs = () => TOOLS.map(({ name, description, input_schema }) => ({ name, description, input_schema }));
+
+/**
+ * A get_mix result in plain words, for the simple reader ("What's in Yellow's mix?") when no AI
+ * answers. What is sent in, loudest first; then what is in but can't be heard, and why.
+ * @param {ReturnType<typeof getMix>} m
+ * @param {string} label  e.g. "Yellow's in-ear"
+ */
+export function describeMix(m, label) {
+  const dB = v => (v === null ? '-∞' : `${v > 0 ? '+' : ''}${v} dB`);
+  const who = s => `${s.name ? `${s.name} ` : ''}(ch ${s.channel})`;
+  const head = `${label[0].toUpperCase()}${label.slice(1)} is monitor mix ${m.stereo_pair ? `${m.stereo_pair[0]}-${m.stereo_pair[1]}` : m.bus}${m.name ? ` ("${m.name}")` : ''}`;
+  const master = m.master.muted === null ? '' : m.master.muted ? ': the mix itself is MUTED' : `: the mix is at ${dB(m.master.fader_db)}`;
+  const heard = m.sends.filter(s => s.send_on && s.level_db !== null && !s.channel_muted).sort((a, b) => b.level_db - a.level_db);
+  const silent = m.sends.filter(s => s.send_on && s.level_db !== null && s.channel_muted);
+  // One line per channel, loudest first, so it can be skimmed on a phone.
+  const lines = [`${head}${master}.`];
+  if (heard.length) lines.push('In the mix:', ...heard.map(s => `• ${who(s)}: ${dB(s.level_db)}`));
+  else lines.push('Nothing is sent into it right now.');
+  if (silent.length) lines.push('Sent, but the channel is Muted:', ...silent.map(s => `• ${who(s)}`));
+  if (m.outputs?.length) lines.push(`It goes out on ${m.outputs.join(', ')}.`);
+  return lines.join('\n');
+}

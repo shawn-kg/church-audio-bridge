@@ -6,8 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { runAgent, SYSTEM } from '../src/ai/agent.js';
-import { groq, gemini, geminiSchema, providersFrom, ProviderError } from '../src/ai/providers.js';
-import { toolSpecs } from '../src/ai/tools.js';
+import { groq, gemini, geminiSchema, providersFrom, ProviderError, pickModel, modelGone } from '../src/ai/providers.js';
+import { toolSpecs, runTool, describeMix } from '../src/ai/tools.js';
 import { checkPlan } from '../src/safety/rules.js';
 import { limitsFor } from '../src/safety/limits.js';
 import { mirroredParams } from '../src/x32/params.js';
@@ -120,7 +120,7 @@ async function mockApi(respond) {
     let b = '';
     req.on('data', c => { b += c; });
     req.on('end', () => {
-      got.push({ url: req.url, headers: req.headers, body: JSON.parse(b) });
+      got.push({ method: req.method, url: req.url, headers: req.headers, body: b ? JSON.parse(b) : null });
       const [status, body] = respond(got.length, got.at(-1));
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));
@@ -141,7 +141,7 @@ test('Groq: OpenAI-style tools and tool messages, and tool calls read back', asy
     const [first, second] = api.got;
     assert.equal(first.url, '/chat/completions');
     assert.equal(first.headers.authorization, 'Bearer gsk_test_key_123');
-    assert.equal(first.body.model, 'llama-3.3-70b-versatile');
+    assert.equal(first.body.model, 'openai/gpt-oss-120b');
     assert.equal(first.body.messages[0].role, 'system');
     assert.equal(first.body.tools[0].type, 'function');
     assert.equal(first.body.tools.find(t => t.function.name === 'get_mix').function.parameters.additionalProperties, false);
@@ -163,7 +163,7 @@ test('Gemini: function declarations in its schema subset, function responses, an
     const r = await runAgent({ question: "Blue can't hear herself", provider: p, ctx: ctxFor() });
     assert.match(r.answer, /all the way down/);
     const [first, second] = api.got;
-    assert.equal(first.url, '/models/gemini-2.5-flash:generateContent');
+    assert.equal(first.url, '/models/gemini-flash-latest:generateContent');
     assert.equal(first.headers['x-goog-api-key'], 'AIza_test_key_456');
     assert.ok(!first.url.includes('key='), 'the key is not in the URL');
     assert.match(first.body.systemInstruction.parts[0].text, /sound assistant/);
@@ -180,7 +180,7 @@ test('Gemini: function declarations in its schema subset, function responses, an
   assert.deepEqual(providersFrom({ provider: 'groq', backup: 'none', keys: { groq: '' } }), []);
   assert.deepEqual(providersFrom({ provider: 'none', backup: 'groq', keys: { groq: 'k' } }), [], 'no main provider means no AI');
   const both = providersFrom({ provider: 'gemini', backup: 'groq', models: { gemini: '', groq: 'llama-3.1-8b-instant' }, keys: { gemini: 'k', groq: 'k2' } });
-  assert.deepEqual(both.map(p => [p.name, p.model]), [['Gemini', 'gemini-2.5-flash'], ['Groq', 'llama-3.1-8b-instant']]);
+  assert.deepEqual(both.map(p => [p.name, p.model]), [['Gemini', 'gemini-flash-latest'], ['Groq', 'llama-3.1-8b-instant']]);
   assert.deepEqual(providersFrom({ provider: 'gemini', backup: 'groq', keys: { gemini: '', groq: 'k2' } }).map(p => p.name), ['Groq'], 'a provider without a key is skipped');
 });
 
@@ -279,6 +279,9 @@ test('over HTTP: Ask uses the main AI, then the backup, then the simple reader; 
     assert.deepEqual([q4.body.by, q4.body.kind], ['parser', 'changes']);
     assert.match(q4.body.notice, /simple reader did/);
     assert.equal(q4.body.plan.changes[0].path, '/ch/08/mix/on');
+    const q5 = await post('/api/ask', { pin: '1234', text: "What's in Yellow's mix?" });
+    assert.deepEqual([q5.body.by, q5.body.kind], ['parser', 'answer']);
+    assert.match(q5.body.answer, /^Yellow's in-ear is monitor mix 8/);
 
     // Asking for the simple reader skips the AI.
     const before = api.got.length;
@@ -286,4 +289,56 @@ test('over HTTP: Ask uses the main AI, then the backup, then the simple reader; 
     assert.equal(api.got.length, before);
     assert.equal((await post('/api/ask', { text: 'hi' })).status, 403);
   } finally { server.close(); api.close(); }
+});
+
+test("Gemini: a thinking model's parts, thought signatures included, go back exactly as they came", async () => {
+  const call = { functionCall: { id: 'fc-1', name: 'get_setup', args: {} }, thoughtSignature: 'c2lnbmF0dXJl' };
+  const api = await mockApi(n => n === 1
+    ? [200, { candidates: [{ content: { role: 'model', parts: [{ text: 'thinking…', thought: true }, call] } }] }]
+    : [200, { candidates: [{ content: { role: 'model', parts: [{ text: 'Yellow is channel 16.' }] } }] }]);
+  try {
+    const r = await runAgent({ question: 'Which channel is Yellow?', provider: gemini({ apiKey: 'AIza_test_key_456', baseUrl: api.base }), ctx: ctxFor() });
+    assert.equal(r.answer, 'Yellow is channel 16.');
+    const sent = api.got[1].body.contents;
+    assert.deepEqual(sent[1].parts[1], call, 'the signature went back with the call');
+    assert.equal(sent[2].parts[0].functionResponse.id, 'fc-1', "Gemini's own call id is echoed");
+    assert.equal(sent[2].parts[0].functionResponse.name, 'get_setup');
+  } finally { api.close(); }
+});
+
+test('a retired model is swapped for a current one from the provider’s list, once, and reported', async () => {
+  const api = await mockApi((n, req) => {
+    if (req.method === 'GET') return [200, { object: 'list', data: [{ id: 'whisper-large-v3' }, { id: 'llama-3.1-8b-instant' }, { id: 'openai/gpt-oss-120b' }, { id: 'openai/gpt-oss-20b' }] }];
+    if (req.body.model === 'llama-3.3-70b-versatile') return [404, { error: { message: 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.', code: 'model_not_found' } }];
+    return [200, { choices: [{ message: { content: 'OK' } }] }];
+  });
+  const saved = [];
+  try {
+    const p = groq({ apiKey: 'gsk_test_key_123', model: 'llama-3.3-70b-versatile', baseUrl: api.base, onModel: (to, from) => saved.push([from, to]) });
+    const r = await p.chat({ system: 's', messages: [{ role: 'user', text: 'hi' }], tools: [] });
+    assert.equal(r.text, 'OK');
+    assert.equal(p.model, 'openai/gpt-oss-120b');
+    assert.deepEqual(saved, [['llama-3.3-70b-versatile', 'openai/gpt-oss-120b']]);
+    assert.deepEqual(api.got.map(g => [g.method, g.url]), [['POST', '/chat/completions'], ['GET', '/models'], ['POST', '/chat/completions']]);
+  } finally { api.close(); }
+  // A refused key is not a retired model: no swap.
+  assert.equal(modelGone(new ProviderError('Groq: the API key was refused.', { status: 401 })), false);
+  const deprecated = new ProviderError('Gemini: error 400.', { status: 400 });
+  deprecated.detail = 'models/gemini-2.5-flash is deprecated. Please update your code to use models/gemini-3.5-flash-lite.';
+  assert.equal(modelGone(deprecated), true);
+  // Gemini: the newest plain Flash, not lite, image or preview builds.
+  assert.equal(pickModel('gemini', ['gemini-2.5-flash', 'gemini-3.6-flash', 'gemini-3.6-flash-lite', 'gemini-3.8-flash-image', 'gemini-flash-latest', 'gemini-3.8-flash-preview-05']), 'gemini-3.6-flash');
+  assert.equal(pickModel('gemini', ['gemini-flash-latest', 'gemini-3.5-flash-lite'], 'gemini-3.5-flash-lite'), 'gemini-flash-latest');
+  assert.equal(pickModel('gemini', ['gemini-3.5-flash-lite'], 'gemini-3.5-flash-lite'), 'gemini-3.5-flash-lite', 'the suggested one when nothing better is there');
+});
+
+test('the simple reader answers "What\'s in Yellow\'s mix?" from the monitor X32', () => {
+  const mon = church('mon', { '/ch/16/mix/08/on': 1, '/ch/16/mix/08/level': 0.75, '/ch/17/mix/08/on': 1, '/ch/17/mix/08/level': 0.5 });
+  const ctx = { ...ctxFor(), consoles: { foh: church('foh'), mon } };
+  const r = runTool('get_mix', { console: 'mon', bus: 8 }, ctx);
+  assert.ok(r.ok);
+  const text = describeMix(r.result, "Yellow's in-ear");
+  assert.match(text, /^Yellow's in-ear is monitor mix 8/);
+  assert.match(text, /In the mix:\n• Yellow \(ch 16\): 0 dB\n/);
+  assert.match(text, /\n• Keys L \(ch 17\): -10 dB\n/);
 });
