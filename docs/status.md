@@ -7,7 +7,7 @@ _Read this first in every session; update it in every pull request. Newest entri
 - Phases 4.0–4.6 are done: live view, Start up, Levels, Troubleshoot, Ask (simple reader plus Gemini/Groq), names, colours, scenes, one plan for both consoles, 5-hour PIN session, Muted/Unmuted wording.
 - **First church test done (2026-12-19), with the real X32s.** It found the problems fixed in "Church test fixes" below; those fixes are tested against the simulator only and need trying at church again.
 - The repo is public. `main` is protected by the "Protect Main" ruleset: pull request required, five CI checks required.
-- 106 tests pass locally on Node 22 (CI runs Node 20 and 22 on Linux, Node 22 on macOS).
+- 107 tests pass locally on Node 22 (CI runs Node 20 and 22 on Linux, Node 22 on macOS).
 
 ## Church test fixes (2026-12-21), to try at church
 
@@ -21,11 +21,12 @@ What the owner saw at church on 2026-12-19, and what changed:
 | "Rename ch 13 to X and ch 14 to Y" not understood by the simple reader | It read one name per request | Several renames in one sentence (`namesOf` in `src/ai/parse.js`) |
 | "What's in Yellow's mix?" (an Ask example) not understood | Only the AI could answer questions | The simple reader answers it from `get_mix`; a test checks every Ask example is understood |
 | A rename changed the desk but said it couldn't confirm, and the Status channel list kept the old name | **Not known for sure.** The bridge read the name back once (1.5 s) and the reply either didn't come or was the old name. The X32 doesn't report a change back to whoever made it, so the bridge's copy stayed old | Reads back up to 3 times over a few seconds, ignores padding on names, and reads unconfirmed settings again 3 s and 8 s later |
+| Undo didn't work (the list still said "undone") | Same stale copy: Undo checked the bridge's copy, saw the old value, decided someone had changed it since and skipped it, then marked it undone anyway | Undo asks the desk first; it's only marked undone when nothing failed; the message says what was put back, left alone or didn't land |
 | Levels showed the old name | Levels put the stage list's name ("Red") before the desk's own name | The desk's name first; the stage list only fills a blank or "Ch 13" |
 | Stream Deck presses didn't work; Companion asked for a certificate | Companion's **HTTPS** server was turned on; the bridge needs only the **HTTP API** (on by default, same port as Companion's page). Also, Companion answers 204 "No control" for an empty location and the bridge took that as success | Plain errors for: no button there, HTTP API off, wrong address, https. **Test Companion** button in Settings (presses nothing). Setup guide corrected |
 
 At church next time:
-- Rename one channel from Ask and see it confirm. If it still says it couldn't confirm, copy that change's file from the `undo` folder in the data folder: its `readBack` shows whether the desk answered with the old name or not at all. Also `bridge.log`.
+- Rename one channel from Ask and see it confirm, then Undo it and see the old name come back. If it still says it couldn't confirm, copy that change's file from the `undo` folder in the data folder: its `readBack` shows whether the desk answered with the old name or not at all. Also `bridge.log`.
 - Settings → Companion → **Test Companion**, then press each Start up button once.
 - Settings → Test on Gemini and Groq.
 

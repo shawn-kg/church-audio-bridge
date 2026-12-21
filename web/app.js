@@ -436,7 +436,8 @@
       const li = el('li');
       li.append(el('time', null, new Date(a.time).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })));
       const row = el('div', 'applied-row');
-      row.append(el('span', null, `${a.title} · ${a.changes} change${a.changes === 1 ? '' : 's'}${a.undone ? ' · undone' : ''}`));
+      const undoneWord = !a.undone ? '' : a.undone.skipped && !a.undone.restored && !a.undone.already ? ' · undo left it alone (changed since)' : ' · undone';
+      row.append(el('span', null, `${a.title} · ${a.changes} change${a.changes === 1 ? '' : 's'}${undoneWord}`));
       if (!a.undone) {
         const b = el('button', 'btn', 'Undo');
         b.addEventListener('click', () => undo(a.id));
@@ -452,11 +453,14 @@
     if (confirmLive && !confirm('The service is on. Have you checked this undo with whoever is at the desk?')) return;
     try {
       const r = await act(`/api/applied/${id}/undo`, { confirmLive });
-      const plain = r.results.filter(x => !x.action);
-      const skipped = plain.filter(x => x.status === 'skipped').length;
-      const failed = plain.filter(x => x.status === 'failed').length;
       const notes = r.results.filter(x => x.action && x.why).map(x => `\n• ${x.why}`).join('');
-      alert(`Undone. ${plain.length - skipped - failed} restored${skipped ? `, ${skipped} left alone because they were changed again since` : ''}${failed ? `, ${failed} didn't land` : ''}.${notes}`);
+      const bits = [];
+      if (r.restored) bits.push(`${r.restored} put back`);
+      if (r.already) bits.push(`${r.already} already back as before`);
+      if (r.skipped) bits.push(`${r.skipped} left alone because ${r.skipped === 1 ? 'it was' : 'they were'} changed again since`);
+      if (r.failed) bits.push(`${r.failed} didn't land: the desk didn't confirm. Check it at the desk, or try Undo again`);
+      const head = r.failed ? 'Undo didn\'t finish.' : r.restored || r.already ? 'Undone.' : 'Nothing was put back.';
+      alert(`${head}${bits.length ? ` ${bits.join(', ')}.` : ''}${notes}`);
       loadApplied();
       loadScenes();
     } catch (e) { alert(e.message); }

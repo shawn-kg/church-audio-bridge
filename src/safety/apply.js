@@ -155,16 +155,28 @@ export class Applier {
     for (const c of [...record.changes].reverse()) {
       if (c.action) { results.push(await this._undoScene(c)); continue; }
       const client = this._client(c.console);
-      const now = client.get(c.path);
       if (c.from === undefined) { results.push({ ...c, status: 'skipped', why: 'Its earlier value was never read.' }); continue; }
+      // Ask the desk what it holds now rather than trusting the bridge's copy: the X32 doesn't
+      // report the bridge's own changes back, so after a read-back that went astray the copy can
+      // still hold the old value, and Undo would wrongly think someone had changed it since.
+      const asked = await client.readBack(c.path);
+      const now = asked === undefined ? client.get(c.path) : asked;
+      if (same(now, c.from)) { results.push({ ...c, status: 'already', why: 'It already had its earlier value.' }); continue; }
       if (!same(now, c.to)) { results.push({ ...c, status: 'skipped', why: 'It was changed again since, so it was left alone.' }); continue; }
       client.write(c.path, c.type, c.from);
       const got = await readUntil(client, c.path, c.from);
-      results.push({ ...c, status: same(got, c.from) ? 'restored' : 'failed' });
+      const ok = same(got, c.from);
+      if (!ok) this._recheck(c.console, c.path);
+      results.push({ ...c, status: ok ? 'restored' : 'failed' });
     }
-    record.undone = { time: new Date().toISOString(), by };
-    this._save(record);
-    return { results };
+    const count = k => results.filter(r => !r.action && r.status === k).length;
+    const tally = { restored: count('restored'), already: count('already'), skipped: count('skipped'), failed: count('failed') };
+    // Only marked undone when nothing failed, so a failed undo can be tried again.
+    if (!tally.failed) {
+      record.undone = { time: new Date().toISOString(), by, ...tally };
+      this._save(record);
+    }
+    return { results, ...tally, undone: !tally.failed };
   }
 
   _recheck(cid, p) {
