@@ -181,6 +181,13 @@ test("a person's mix still works when their channel carries their name", () => {
   assert.deepEqual(r.input.changes.map(c => [c.console, c.target]), [['mon', 'ch/17'], ['mon', 'ch/18']]);
 });
 
+test('a short desk name does not take a word out of a longer stage phrase', () => {
+  assert.deepEqual(targetsIn(parse('mute band talkback', { names: [['talkback', [1]]] })), ['ch/2']);
+  assert.deepEqual(targetsIn(parse('mute aux keys', { names: [['keys', [17, 18]]] })), ['ch/21', 'ch/22']);
+  assert.deepEqual(targetsIn(parse('turn the snare bottom down', { names: [['snare', [25, 26]]] })), ['ch/26']);
+  assert.deepEqual(targetsIn(parse('wireless 3 up', { names: [['wireless', [9]]] })), ['ch/10']);
+});
+
 test('without desk names nothing changes', () => {
   assert.deepEqual(parse('mute alexa'), parse('mute alexa', {}));
 });
