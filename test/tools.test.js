@@ -48,7 +48,7 @@ test('every tool has a strict object schema, and the list never offers EQ, gain,
     assert.equal(t.input_schema.type, 'object', t.name);
     assert.equal(t.input_schema.additionalProperties, false, t.name);
   }
-  assert.deepEqual(TOOLS.filter(t => t.kind === 'propose').map(t => t.name), ['propose_changes', 'propose_scene']);
+  assert.deepEqual(TOOLS.filter(t => t.kind === 'propose').map(t => t.name), ['propose_changes', 'propose_scene', 'propose_link']);
   const item = TOOLS.find(t => t.name === 'propose_changes').input_schema.properties.changes.items.properties;
   assert.doesNotMatch(JSON.stringify([item.target, item.setting]), /headamp|phantom|\bgain\b|\beq\b|routing|insert|gate/i);
   assert.deepEqual(item.setting.enum, ['mute', 'unmute', 'fader', 'send_on', 'send_off', 'send_level', 'name', 'color']);

@@ -9,7 +9,8 @@ _Read this first in every session; update it in every pull request. Newest entri
 - The repo is public. `main` is protected by the "Protect Main" ruleset: pull request required, five CI checks required.
 - **Ask uses the names on the desk** (2026-12-26, simulator only): the AI's setup lookup gives each channel's scribble-strip name first and the stage list's name only as `stage_name`; the simple reader finds channels by their desk names ("mute Alexa" after renaming ch 13). At church Ask had said the red mic was "Red" while the strip said something else.
 - **The page is now four sections** (2026-12-26, simulator only): a side menu (a Menu button on phones) with **Ask, Status, History, Settings**. Ask opens first and is a conversation: every reply is a message, a plan sits inside its reply with PIN and Apply, the result and Undo come back as the next message, and the conversation survives a reload (plans don't). Start up and Something wrong? (the old Troubleshoot) are folding panels above the conversation; plans built there go into the conversation. Status has the console cards, the channel list (folded by default) and Levels with its faders. The header always shows both consoles and the lock state. Design `docs/superpowers/specs/2026-12-26-ask-at-centre-design.md`, plan `docs/superpowers/plans/2026-12-26-ask-at-centre.md`.
-- 119 tests pass locally on Node 22 (CI runs Node 20 and 22 on Linux, Node 22 on macOS).
+- **Linking two channels from Ask** (2026-12-26, simulator only): "link the keys", "unlink 17 and 18". The plan says what the desk will overwrite, from its own link preferences, and always needs the tick. Both channels are saved first and Undo puts them back (never 48V or inserts). Levels shows a linked pair once.
+- 132 tests pass locally on Node 22 (CI runs Node 20 and 22 on Linux, Node 22 on macOS).
 
 ## Church test fixes (2026-12-21), to try at church
 
@@ -28,6 +29,7 @@ What the owner saw at church on 2026-12-19, and what changed:
 | Stream Deck presses didn't work; Companion asked for a certificate | Companion's **HTTPS** server was turned on; the bridge needs only the **HTTP API** (on by default, same port as Companion's page). Also, Companion answers 204 "No control" for an empty location and the bridge took that as success | Plain errors for: no button there, HTTP API off, wrong address, https. **Test Companion** button in Settings (presses nothing). Setup guide corrected |
 
 At church next time:
+- **Linking, on a spare pair first** (two channels nobody uses): note both channels' EQ and gain, link them from Ask, and check at the desk that the even channel now matches the odd one; then Undo and check both are back. Also see whether 48V, pan or names were copied. If the link is refused because a setting couldn't be read, note the address it names. Don't link real channels until this has worked.
 - Rename a channel on the desk itself, then ask about it by its new name in Ask (with the AI, and with the AI off in Settings so the simple reader answers). Both should use the new name.
 - Rename one channel from Ask and see it confirm, then Undo it and see the old name come back. If it still says it couldn't confirm, copy that change's file from the `undo` folder in the data folder: its `readBack` shows whether the desk answered with the old name or not at all. Also `bridge.log`.
 - Settings → Companion → **Test Companion**, then press each Start up button once.
@@ -35,7 +37,7 @@ At church next time:
 
 ## Next
 
-1. **Carry on going through the roadmap with the owner** (`docs/roadmap.md`, "Going through the roadmap"): linking channels is decided and its design is waiting for the owner's approval (`docs/superpowers/specs/2026-12-26-link-channels-design.md`); then plan and build it. The owner also dropped the rule against the AI changing EQ, gain, gate and compressor; the code still refuses them until feature 4 is designed. Next to go through: scenes with routing, processing, flows and the small items, each with how it fits Ask and its panels. Waves is decided: the Stream Deck button does it all.
+1. **Carry on going through the roadmap with the owner** (`docs/roadmap.md`, "Going through the roadmap"): start at 3, scenes with routing (how far may the AI change routing?). The owner has dropped the rule against the AI changing EQ, gain, gate and compressor; the code still refuses them until feature 4 is designed. After routing: processing, flows and the small items, each with how it fits Ask and its panels. Waves is decided: the Stream Deck button does it all.
 2. **Church test again** (owner, at church): the new page on a phone at the desk (Ask, both panels, Levels on Status, the Menu button), the fixes above, plus what wasn't reached last time:
    - moving a fader and pressing a mute on each desk shows on the page within a few seconds (the monitor desk is on Wi-Fi);
    - the bridge reports SuperRack as running when it's open (it looks for a process named "SuperRack Performer");
@@ -51,7 +53,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
-| 2026-12-26 | Linking channels decided and designed (nothing built); EQ, gain, gate and compressor no longer ruled out | this PR |
+| 2026-12-26 | Linking two channels from Ask, with a full Undo; EQ, gain, gate and compressor no longer ruled out for the AI (not editable yet) | this PR |
 | 2026-12-26 | Roadmap gone through for the new page as far as Waves (decided: the Stream Deck button opens SuperRack); linking's question recorded | shawn-kg/church-audio-bridge#9 |
 | 2026-12-26 | The page is four sections (Ask, Status, History, Settings): Ask is a conversation with plans inside replies, Start up and Something wrong? fold above it, Levels is on Status | shawn-kg/church-audio-bridge#8 |
 | 2026-12-26 | Ask uses the desk's channel names (AI setup lookup and the simple reader); design and plan for Ask as a conversation with four sections | shawn-kg/church-audio-bridge#7 |
@@ -66,6 +68,9 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 | 2026-12 | Phase 4.6: names, colours, scenes; one plan for both consoles; plain wording | de7bfa7 … 656d17a |
 
 ## Things learned
+
+- `node --test` runs files side by side but the tests in one file in turn, and each simulated desk takes about 4 s to read. Tests with their own simulator go in a `describe(..., { concurrency: true })` (`test/link.test.js`).
+- How a real X32 copies settings when linked over OSC isn't documented anywhere we found; the simulator's copy (odd onto even, by link preference) is our assumption.
 
 - Chrome keeps layout boxes for the content of a folded `<details>`, so the taste check now asks the browser (`checkVisibility()`) whether something is drawn. The taste check runs with `NODE_PATH=$(npm root -g)` once Playwright 1.63.0 is installed globally (`npx playwright@1.63.0 install chromium`; `--with-deps` needs sudo and wasn't needed in WSL).
 - The plan, result and "Recently applied" cards on the page are single shared elements that move to where they're needed (`renderPlan`). In the conversation a moved-on result leaves a copy behind; clearing the conversation first puts the cards back (`parkCards`).

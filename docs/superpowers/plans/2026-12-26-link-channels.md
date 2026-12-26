@@ -35,9 +35,9 @@
 - Change: `{ console, action: 'chLink', ch: odd, on: 0|1, prefs: {hadly, eq, dyn, fdrmute}, what, reason }`.
 - `client.readBack(path)` answers for settings that aren't mirrored; `client.write` also accepts `channelSettings` paths that aren't `watch`.
 
-- [ ] Tests: non-neighbours, monitor 7-8, unread preferences, changed preferences, different 48V, a link mixed with other changes, and monitor 8 while 7-8 is linked are all refused; linking needs the tick, unlinking doesn't
-- [ ] The simulator copies odd to even by preference on linking, and keeps the pair matched while linked
-- [ ] Implement, run `npm test`, commit
+- [x] Tests: non-neighbours, monitor 7-8, unread preferences, changed preferences, different 48V, a link mixed with other changes, and monitor 8 while 7-8 is linked are all refused; linking needs the tick, unlinking doesn't
+- [x] The simulator copies odd to even by preference on linking, and keeps the pair matched while linked
+- [x] Implement, run `npm test`, commit
 
 ### Task 2: Apply and Undo
 
@@ -45,8 +45,8 @@
 
 **Produces:** `applier.undoNeeds(id) -> string|null`, the confirmation text when Undo would link channels again. The undo route answers 409 `{ error, confirmLink: true }` until the body has `confirmLink: true`.
 
-- [ ] Tests: linking copies and reports; preferences changed at the desk since the plan → error, link not sent; an unanswered setting → error, link not sent; Undo restores EQ, gain, fader; a later change is left alone and listed; Undo of an unlink links again; a link that copies nothing is reported as not matched
-- [ ] Implement, run `npm test`, commit
+- [x] Tests: linking copies and reports; preferences changed at the desk since the plan → error, link not sent; an unanswered setting → error, link not sent; Undo restores EQ, gain, fader; a later change is left alone and listed; Undo of an unlink links again; a link that copies nothing is reported as not matched
+- [x] Implement, run `npm test`, commit
 
 ### Task 3: Ask, Levels and the page
 
@@ -54,6 +54,6 @@
 
 **Produces:** tool `propose_link { console, channels: [a, b], action: 'link'|'unlink', reason }`; reader result `{ kind: 'link', console, channels, on }`; `channelLinks(client) -> Set<odd>` in `levels.js` (linked, with fader and mute following).
 
-- [ ] Tests: "link 17 and 18", "link the keys", "unlink the keys on the monitor desk", "link channels 13 and 15" (refused), "link bus 5 and 6" (not supported); Levels shows one row and writes the odd channel; a change to a linked channel says its partner follows
-- [ ] The page shows warnings above the changes, the link's own result text, and asks before an Undo that links again
-- [ ] Implement, run `npm test`, taste check, try it with `scripts/dev.js`, update `docs/status.md`, `docs/roadmap.md`, `README.md`, commit
+- [x] Tests: "link 17 and 18", "link the keys", "unlink the keys on the monitor desk", "link channels 13 and 15" (refused), "link bus 5 and 6" (not supported); Levels shows one row and writes the odd channel; a change to a linked channel says its partner follows
+- [x] The page shows warnings above the changes, the link's own result text, and asks before an Undo that links again
+- [x] Implement, run `npm test`, taste check, try it with `scripts/dev.js`, update `docs/status.md`, `docs/roadmap.md`, `README.md`, commit

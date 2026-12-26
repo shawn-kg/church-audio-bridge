@@ -70,6 +70,10 @@ export function mirroredParams({ headamps = false } = {}) {
   }
   // Stereo-linked bus pairs: the odd bus's sends drive both sides (Maillot, /config/buslink).
   for (let b = 1; b <= 15; b += 2) add(`/config/buslink/${b}-${b + 1}`, 'i', 'link');
+  // Stereo-linked channel pairs, and what a linked pair shares: preamp and delay, EQ, dynamics,
+  // fader and mute (Maillot, /config/chlink and /config/linkcfg).
+  for (let c = 1; c <= 31; c += 2) add(`/config/chlink/${c}-${c + 1}`, 'i', 'link');
+  for (const k of ['hadly', 'eq', 'dyn', 'fdrmute']) add(`/config/linkcfg/${k}`, 'i', 'linkPref');
   add('/main/st/config/name', 's', 'name');
   add('/main/st/config/color', 'i', 'color');
   add('/main/st/mix/on', 'i', 'on');
@@ -117,6 +121,37 @@ export function mirroredParams({ headamps = false } = {}) {
   return list;
 }
 
+/**
+ * Every setting of one input channel that a stereo link might copy, read only when channels are
+ * linked or unlinked. `group` is the link preference it's taken to follow (hadly, eq, dyn, fdrmute),
+ * or 'other'. `watch` settings are compared and reported but never written.
+ * @returns {Array<{path: string, type: 'i'|'f'|'s', group: string, watch?: boolean}>}
+ */
+export function channelSettings(ch) {
+  const list = [];
+  const add = (group, type, names, extra) => { for (const n of names.split(' ')) list.push({ path: `/ch/${two(ch)}/${n}`, type, group, ...extra }); };
+  add('hadly', 'f', 'preamp/trim preamp/hpf delay/time');
+  add('hadly', 'i', 'preamp/invert preamp/hpon preamp/hpslope delay/on');
+  add('eq', 'i', 'eq/on eq/1/type eq/2/type eq/3/type eq/4/type');
+  for (let b = 1; b <= 4; b++) add('eq', 'f', `eq/${b}/f eq/${b}/g eq/${b}/q`);
+  add('dyn', 'i', 'gate/on gate/mode gate/keysrc gate/filter/on gate/filter/type');
+  add('dyn', 'f', 'gate/thr gate/range gate/attack gate/hold gate/release gate/filter/f');
+  add('dyn', 'i', 'dyn/on dyn/mode dyn/det dyn/env dyn/ratio dyn/pos dyn/keysrc dyn/auto dyn/filter/on dyn/filter/type');
+  add('dyn', 'f', 'dyn/thr dyn/knee dyn/mgain dyn/attack dyn/hold dyn/release dyn/mix dyn/filter/f');
+  add('fdrmute', 'i', 'mix/on');
+  add('fdrmute', 'f', 'mix/fader');
+  for (let b = 1; b <= 16; b++) {
+    add('fdrmute', 'i', `mix/${two(b)}/on`);
+    add('fdrmute', 'f', `mix/${two(b)}/level`);
+    if (b % 2) { add('other', 'f', `mix/${two(b)}/pan`); add('other', 'i', `mix/${two(b)}/type`); }
+  }
+  add('other', 'f', 'mix/pan mix/mlevel');
+  add('other', 'i', 'mix/st mix/mono grp/dca grp/mute config/color');
+  add('other', 's', 'config/name');
+  add('other', 'i', 'insert/on insert/pos insert/sel config/source', { watch: true });
+  return list;
+}
+
 /** The strip a path belongs to, e.g. "/ch/13/mix/05/level" -> { strip: "ch", n: 13 }. */
 export function stripOf(path) {
   let m = path.match(/^\/(ch|auxin|bus|mtx)\/(\d+)\//);
@@ -138,6 +173,10 @@ const STRIP_WORD = { ch: 'Ch', auxin: 'Aux in', bus: 'Bus', mtx: 'Matrix', dca: 
  */
 export function describe(path, lookup = () => undefined) {
   const link = path.match(/^\/config\/buslink\/(\d+)-(\d+)$/);
+  const chl = path.match(/^\/config\/chlink\/(\d+)-(\d+)$/);
+  if (chl) return `Channels ${chl[1]}–${chl[2]} stereo link`;
+  const pref = path.match(/^\/config\/linkcfg\/(\w+)$/);
+  if (pref) return `Link preference: ${{ hadly: 'preamp and delay', eq: 'EQ', dyn: 'gate and compressor', fdrmute: 'fader and mute' }[pref[1]] ?? pref[1]}`;
   if (link) return `Buses ${link[1]}–${link[2]} stereo link`;
   const mg = path.match(/^\/config\/mute\/(\d)$/);
   if (mg) return `Mute group ${mg[1]}`;
@@ -186,6 +225,14 @@ export function describe(path, lookup = () => undefined) {
   if (path.endsWith('/insert/sel')) return `${who} insert`;
   const tap = path.match(/\/mix\/(\d+)\/type$/);
   if (tap) return `${who} sends to buses ${Number(tap[1])}–${Number(tap[1]) + 1}: tap point`;
+  if (/\/eq\//.test(path)) return `${who} EQ`;
+  if (/\/gate\//.test(path)) return `${who} gate`;
+  if (/\/dyn\//.test(path)) return `${who} compressor`;
+  if (/\/preamp\/hp/.test(path)) return `${who} low cut`;
+  if (path.endsWith('/preamp/invert')) return `${who} polarity`;
+  if (/\/delay\//.test(path)) return `${who} delay`;
+  if (path.endsWith('/insert/pos')) return `${who} insert position`;
+  if (path.endsWith('/pan')) return `${who} pan`;
   if (path.endsWith('/config/name')) return `${who} name`;
   if (path.endsWith('/config/color')) return `${who} colour`;
   if (path.endsWith('/gain')) return `${who} preamp gain`;
@@ -227,6 +274,7 @@ export function formatValue(kind, value) {
       return value ? 'linked' : 'not linked';
     case 'sendOn':
     case 'phantom':
+    case 'linkPref':
     case 'toMain':
       return value ? 'on' : 'off';
     case 'dca': {
@@ -294,7 +342,7 @@ export function formatValue(kind, value) {
 export function categoryOf(kind) {
   if (kind === 'gain' || kind === 'phantom') return 'Preamp gain and 48V';
   if (kind === 'send' || kind === 'sendOn') return 'Sends (in-ears, wedges, P16s, effects)';
-  if (kind === 'on' || kind === 'toMain' || kind === 'dca' || kind === 'link' || kind === 'muteGroup' || kind === 'muteGrp') return 'Mutes and routing';
+  if (kind === 'on' || kind === 'toMain' || kind === 'dca' || kind === 'link' || kind === 'linkPref' || kind === 'muteGroup' || kind === 'muteGrp') return 'Mutes and routing';
   if (kind === 'fader') return 'Faders';
   if (['routeIn', 'routeAuxIn', 'routeOut', 'routeLocalA', 'routeLocalB', 'routeSwitch', 'userIn', 'userOut', 'source', 'outSrc', 'outPos', 'tap'].includes(kind)) return 'Patch and routing';
   if (['gateOn', 'gateThr', 'dynOn', 'dynThr', 'insertOn', 'insertSel', 'trim'].includes(kind)) return 'Gate, compressor and inserts';

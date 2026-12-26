@@ -79,6 +79,7 @@ th.db { text-align: right; }
 .steps .badge { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 8px; text-align: center; align-self: start; }
 .badge.ok { color: #062014; background: var(--good); }
 .badge.problem { color: #1a0606; background: var(--bad); }
+.badge.warn { color: #1f1503; background: var(--warn); }
 .badge.check { color: var(--ink); border: 1px solid var(--edge); }
 .badge.unknown { color: var(--muted); border: 1px dashed var(--edge); }
 .steps .t { font-weight: 600; }

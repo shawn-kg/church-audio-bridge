@@ -9,7 +9,7 @@
 import dgram from 'node:dgram';
 import { fileURLToPath } from 'node:url';
 import { encode, decode } from '../src/osc.js';
-import { mirroredParams } from '../src/x32/params.js';
+import { mirroredParams, channelSettings } from '../src/x32/params.js';
 import { encodeMeterBlob } from '../src/x32/meters.js';
 
 export class X32Sim {
@@ -30,6 +30,12 @@ export class X32Sim {
       this.types.set(p.path, p.type);
       this.values.set(p.path, defaultValue(p));
     }
+    for (let ch = 1; ch <= 32; ch++) for (const s of channelSettings(ch)) {
+      if (this.types.has(s.path)) continue;
+      this.types.set(s.path, s.type);
+      this.values.set(s.path, s.type === 'f' ? 0.5 : 0);
+    }
+    this.copyOnLink = true; // tests turn this off
   }
 
   start() {
@@ -52,7 +58,47 @@ export class X32Sim {
   /** Change a value as if someone moved it on the desk; reports it to subscribers. */
   set(path, value, from = null) {
     if (!this.types.has(path)) return;
+    const before = this.values.get(path);
     this.values.set(path, value);
+    this._report(path, from);
+    this._followLink(path, value, before);
+  }
+
+  /**
+   * Linked channels: linking copies the odd channel onto the even one, then either side moves both.
+   * What is copied follows the link preferences. This is how we expect a real desk to behave; it
+   * hasn't been checked against one.
+   */
+  _followLink(path, value, before) {
+    const put = (p, v) => { if (this.values.get(p) !== v) { this.values.set(p, v); this._report(p); } };
+    const follows = group => this.values.get(`/config/linkcfg/${group}`) === 1;
+    const link = path.match(/^\/config\/chlink\/(\d+)-/);
+    if (link) {
+      if (value !== 1 || before === 1 || !this.copyOnLink) return;
+      const odd = Number(link[1]);
+      const even = channelSettings(odd + 1);
+      channelSettings(odd).forEach((s, i) => { if (s.group !== 'other' && follows(s.group)) put(even[i].path, this.values.get(s.path)); });
+      if (follows('hadly')) put(this._gainPath(odd + 1), this.values.get(this._gainPath(odd)));
+      return;
+    }
+    const ch = path.match(/^\/ch\/(\d+)\//);
+    if (!ch) return;
+    const n = Number(ch[1]);
+    const odd = n % 2 ? n : n - 1;
+    if (this.values.get(`/config/chlink/${odd}-${odd + 1}`) !== 1) return;
+    const i = channelSettings(n).findIndex(s => s.path === path);
+    if (i < 0) return;
+    const s = channelSettings(n)[i];
+    if (s.group !== 'other' && follows(s.group)) put(channelSettings(n % 2 ? n + 1 : n - 1)[i].path, value);
+  }
+
+  /** The gain of the local preamp with the channel's number (the plain patch). */
+  _gainPath(ch) {
+    return `/headamp/${String(ch - 1).padStart(3, '0')}/gain`;
+  }
+
+  /** Report a value to everyone subscribed, except whoever set it. */
+  _report(path, from = null) {
     const now = Date.now();
     for (const [key, expiry] of this.subscribers) {
       if (expiry < now) { this.subscribers.delete(key); continue; }
@@ -182,6 +228,7 @@ export function defaultValue(p) {
     case 'sceneHas': case 'sceneCurrent': return 0;
     case 'on': return 1;
     case 'fader': return 0.75; // 0 dB
+    case 'linkPref': return 1;
     case 'sendOn': return 1;
     case 'send': return 0.5; // -10 dB
     case 'gain': return 0.5; // +24 dB

@@ -4,7 +4,7 @@ _This file is the master copy. Update it in the same pull request as any change 
 
 Four new features are planned for the sound assistant, in the order below. Waves is first because every piece of it already exists. None starts until the bridge has been tested at church against the real X32s. Each will be its own pull request against `main`.
 
-**Going through the roadmap with the owner, for the new page (started 2026-12-26):** done: the common pattern (below), 1, Waves, and 2, linking (design waiting for approval). Next: 3, scenes with routing, 4, processing, flows, and the other open items. Each item gets a line on how it looks in Ask and its panels, and its decision.
+**Going through the roadmap with the owner, for the new page (started 2026-12-26):** done: the common pattern (below), 1, Waves, and 2, linking (built). Next: 3, scenes with routing, 4, processing, flows, and the other open items. Each item gets a line on how it looks in Ask and its panels, and its decision.
 
 The safety rules stay as they are unless a decision at the end of this doc changes them. The AI only proposes plans, and a person applies them with the team PIN.
 
@@ -82,9 +82,9 @@ One limit: the bridge can’t see which session SuperRack loaded. Leave the Sund
 
 ## 2. Link two channels together
 
-Saying “link channels 13 and 14” (or a pair of buses) should make a plan that links them as a stereo pair on the chosen console. Today the reader doesn’t understand it, and the AI has no linking tool.
+Saying “link channels 13 and 14” (or a pair of buses) should make a plan that links them as a stereo pair on the chosen console. Both the reader and the AI (`propose_link`) understand it. Buses aren't linked from Ask: it could merge two people's in-ear mixes.
 
-**Decided 2026-12-26 (owner):** linking copies preamp settings, EQ, gate and compressor on these desks, and that is accepted. The plan warns, listing what will be overwritten; the bridge saves both channels first so Undo can put them back. Design, waiting for approval: `docs/superpowers/specs/2026-12-26-link-channels-design.md`.
+**Decided 2026-12-26 (owner):** linking copies preamp settings, EQ, gate and compressor on these desks, and that is accepted. The plan warns, listing what will be overwritten; the bridge saves both channels first so Undo can put them back. Built 2026-12-26, simulator only; what to check at church is in the design: `docs/superpowers/specs/2026-12-26-link-channels-design.md`.
 
 The X32 only links odd–even neighbours (1–2, 13–14, and so on), so the plan refuses other pairs and says why.
 
@@ -153,6 +153,7 @@ Plans can change about a dozen kinds of setting, the bridge reads about twenty m
 | Matrix 1–6 mute and fader | `/mtx/NN/mix/on`, `/mtx/NN/mix/fader` | AI, Levels, Troubleshoot |
 | Names and colours (channels, aux ins, buses, matrices, main, DCAs) | `…/config/name`, `…/config/color` | AI |
 | Scenes: recall, save, copy to a backup slot | `/load`, `/save`, `/copy` | AI, Scenes card |
+| Linking two neighbouring channels (`/config/chlink/N-M`), as a step of its own | `/config/chlink`, preferences read from `/config/linkcfg` | AI |
 | Mute groups 1–6 on/off | `/config/mute/N` | Troubleshoot only |
 | 48V phantom power | `/headamp/NNN/phantom` | Troubleshoot only, for inputs marked as needing it |
 
@@ -191,7 +192,6 @@ Routing not read yet: output delays, the AES/EBU and recorder outputs, bus and m
 - EQ on every channel, bus, matrix and main, and the high-pass filter
 - Gate and compressor settings beyond on/off and threshold
 - Pan and balance, and sends to the mono/centre bus
-- Channel stereo links (`/config/chlink`)
 - The eight effects racks (type and every parameter)
 - Changing DCA and mute-group membership
 - Talkback, oscillator, solo and monitoring, the USB recorder, automixer

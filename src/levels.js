@@ -3,6 +3,7 @@
 // Gain, 48V, routing and EQ are not offered: they stay on the desk and the iPad.
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { faderToDb, formatDb, quantize } from './x32/law.js';
+import { movesTogether } from './link.js';
 
 const two = n => String(n).padStart(2, '0');
 const CONSOLE_LABEL = { foh: 'FOH X32', mon: 'Monitor X32' };
@@ -18,6 +19,13 @@ for (const w of Object.values(WEDGES)) KNOWN.mon[w.bus] = w.label;
 export function busLinks(client) {
   const out = new Set();
   for (let b = 1; b <= 15; b += 2) if (client.get(`/config/buslink/${b}-${b + 1}`) === 1) out.add(b);
+  return out;
+}
+
+/** Odd channel numbers whose pair is linked with faders, mutes and sends moving together. */
+export function channelLinks(client) {
+  const out = new Set();
+  for (let c = 1; c <= 31; c += 2) if (movesTogether(p => client.get(p), c)) out.add(c);
   return out;
 }
 
@@ -66,11 +74,15 @@ const auxName = (client, a) => (a === 5 || a === 6 ? `Spotify ${a === 5 ? 'L' : 
 export function strips(mix, client) {
   const rows = [];
   const row = r => rows.push({ ...r, value: client.get(r.path), on: client.get(r.onPath) });
+  // A linked pair of channels is one row, and only its odd channel is written.
+  const links = channelLinks(client);
+  const skip = ch => untouchable(mix.console, ch) || (ch % 2 === 0 && links.has(ch - 1));
+  const chLabel = ch => (links.has(ch) ? `${ch}-${ch + 1} · ${channelName(client, ch)} / ${channelName(client, ch + 1)}` : `${ch} · ${channelName(client, ch)}`);
   if (!mix.bus) {
     for (let ch = 1; ch <= 32; ch++) {
-      if (untouchable(mix.console, ch)) continue;
+      if (skip(ch)) continue;
       const p = `/ch/${two(ch)}/mix`;
-      row({ ch, label: `${ch} · ${channelName(client, ch)}`, path: `${p}/fader`, onPath: `${p}/on`, onKind: 'mute', maxDb: 5 });
+      row({ ch, label: chLabel(ch), path: `${p}/fader`, onPath: `${p}/on`, onKind: 'mute', maxDb: 5 });
     }
     for (let a = 1; a <= 8; a++) {
       const p = `/auxin/${two(a)}/mix`;
@@ -87,9 +99,9 @@ export function strips(mix, client) {
   }
   const b = two(mix.bus);
   for (let ch = 1; ch <= 32; ch++) {
-    if (untouchable(mix.console, ch)) continue;
+    if (skip(ch)) continue;
     const p = `/ch/${two(ch)}/mix`;
-    row({ ch, label: `${ch} · ${channelName(client, ch)}`, path: `${p}/${b}/level`, onPath: `${p}/${b}/on`, onKind: 'send', maxDb: 5, channelMuted: client.get(`${p}/on`) === 0 });
+    row({ ch, label: chLabel(ch), path: `${p}/${b}/level`, onPath: `${p}/${b}/on`, onKind: 'send', maxDb: 5, channelMuted: client.get(`${p}/on`) === 0 });
   }
   row({ label: `${mix.label.split(' · ')[0]} master`, path: `/bus/${b}/mix/fader`, onPath: `/bus/${b}/mix/on`, onKind: 'mute', maxDb: 5, master: true });
   return rows;

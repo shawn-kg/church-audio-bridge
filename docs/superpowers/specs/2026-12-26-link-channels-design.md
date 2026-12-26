@@ -1,6 +1,6 @@
 # Linking channels: design
 
-_2026-12-26. Feature 2 in `docs/roadmap.md`. Status: waiting for the owner's approval of this document._
+_2026-12-26. Feature 2 in `docs/roadmap.md`. Status: approved by the owner and built 2026-12-26, tested against the simulator only._
 
 ## Why
 
@@ -73,7 +73,7 @@ The simulator learns channel links, link preferences and the copy, and holds the
 - [ ] What each link preference covers, and whether 48V, delay, pan or names are copied
 - [ ] Undo restores both channels
 
-The first two are assumptions, and the exact link-preference addresses still need checking against Maillot's protocol document while building.
+The first two are assumptions. The link and link-preference addresses match Maillot's published X32 code.
 
 ## Left to the builder
 

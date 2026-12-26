@@ -8,8 +8,8 @@
 // rules, limits and lock as the rest of the bridge. It never writes: a person reviews the plan and
 // presses Apply with the team PIN. The assistant can only ask for mutes, faders, sends, DCAs,
 // main L/R, matrices, mute groups, names and colours (propose_changes), and scene recalls and
-// saves (propose_scene). EQ, preamp gain, 48V, routing, gates, compressors and inserts can't
-// even be expressed here.
+// saves (propose_scene), and linking two neighbouring channels (propose_link). EQ, preamp gain,
+// 48V, routing, gates, compressors and inserts can't be asked for directly here.
 import { faderToDb, dbToFader, gainToDb, formatDb, quantize } from '../x32/law.js';
 import { describe, dcaList, muteGroupList, formatValue, COLORS } from '../x32/params.js';
 import { sceneList, sceneChanges } from '../scenes.js';
@@ -19,6 +19,7 @@ import { walk, p16Source, isOnline, CONSOLE_LABEL } from '../diagnose/path.js';
 import { diagnose, PROBLEMS } from '../troubleshoot.js';
 import { CHANNELS, IN_EARS, WEDGES, MATRICES, P16S, AES50_LINK, P16_CONSOLE } from '../knowledge/setup.js';
 import { busLinks } from '../levels.js';
+import { planLink, movesTogether, linkPath, oddOf } from '../link.js';
 
 const two = n => String(n).padStart(2, '0');
 const cap = s => s[0].toUpperCase() + s.slice(1);
@@ -171,6 +172,16 @@ export const TOOLS = [
       },
       reason: { type: 'string', maxLength: 160 }
     }, ['scenes', 'reason'])
+  },
+  {
+    name: 'propose_link',
+    kind: 'propose',
+    description: "Propose linking two neighbouring input channels as a stereo pair, or unlinking them. Changes nothing until a person applies it. The X32 only links an odd channel with the next one (13-14, 17-18). Linking overwrites the even channel's settings with the odd channel's, following the desk's link preferences; the plan lists what. One pair per plan, with no other changes. Buses can't be linked here. Use FOH unless the person says monitor.",
+    input_schema: obj({
+      console: CONSOLE,
+      channels: { type: 'array', minItems: 2, maxItems: 2, items: CHANNEL, description: 'The two channels, e.g. [17, 18]' },
+      action: { type: 'string', enum: ['link', 'unlink'] }
+    }, ['console', 'channels', 'action'])
   }
 ];
 
@@ -282,6 +293,7 @@ function channelInfo(c, cid, ch) {
     channel: ch,
     name: c.get(`${p}/config/name`) || null,
     setup_name: CHANNELS[ch]?.name || null,
+    linked_with: c.get(linkPath(oddOf(ch))) === 1 ? (ch % 2 ? ch + 1 : ch - 1) : null,
     source: inp.known ? `${inp.source}${inp.place ? ` from ${inp.place}` : ''}${inp.via && inp.via.label !== `local input ${inp.input}` ? ` (${inp.via.label})` : ''}` : null,
     preamp: overLink ? `on the ${CONSOLE_LABEL[cid === 'mon' ? 'foh' : 'mon']} (over AES50)` : ha,
     gain_db: typeof gain === 'number' ? Math.round(gainToDb(gain) * 10) / 10 : null,
@@ -488,6 +500,7 @@ export function resolveChange(rq, consoles) {
   const cur = c.get(path);
   const from = cur === undefined ? '?' : path.endsWith('/on') || path.startsWith('/config/mute/') ? formatOn(path, cur) : formatDb(faderToDb(cur));
   const to = path.endsWith('/on') || path.startsWith('/config/mute/') ? formatOn(path, value) : formatDb(faderToDb(value));
+  if (kind === 'ch' && movesTogether(p => c.get(p), n)) note += ` (linked: channel ${n % 2 ? n + 1 : n - 1} moves with it)`;
   if (cur !== undefined && Math.abs(cur - value) < 1e-9) return { same: { what: describe(path, p => c.get(p)), reason: `already ${to}` } };
   return {
     change: {
@@ -616,6 +629,27 @@ function proposeScene({ title, scenes, reason }, ctx) {
   };
 }
 
+function proposeLink({ console: cid, channels, action }, ctx) {
+  const c = need(ctx.consoles, cid);
+  const r = planLink(c, cid, channels, action === 'link' ? 1 : 0);
+  if (r.refused) return { plan: null, refused: [{ what: `${cap(action)} channels ${channels.join(' and ')} on the ${CONSOLE_LABEL[cid]}`, reason: r.refused }], already_so: [], note: 'Nothing to propose.' };
+  if (r.same) return { plan: null, refused: [], already_so: [{ what: r.same, reason: 'nothing to change' }], note: 'Nothing to propose.' };
+  const plan = ctx.propose({
+    title: `Ask: ${cap(action)} channels ${r.change.ch} and ${r.change.ch + 1}`,
+    steps: r.warnings.map(w => ({ detail: w })),
+    changes: [r.change],
+    refused: []
+  });
+  return {
+    plan_id: plan.id,
+    changes: plan.changes.map(x => x.what),
+    refused: plan.refused,
+    warnings: r.warnings,
+    needs_tick: plan.confirmLive,
+    note: 'Nothing has changed yet. A person must review this plan and press Apply with the team PIN. Tell them what will be overwritten.'
+  };
+}
+
 /* ---------- run ---------- */
 
 const RUN = {
@@ -630,7 +664,8 @@ const RUN = {
   troubleshoot: troubleshootTool,
   get_scenes: getScenes,
   propose_changes: proposeChanges,
-  propose_scene: proposeScene
+  propose_scene: proposeScene,
+  propose_link: proposeLink
 };
 
 /**

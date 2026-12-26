@@ -10,7 +10,7 @@
 import dgram from 'node:dgram';
 import { EventEmitter } from 'node:events';
 import { encode, decode } from '../osc.js';
-import { mirroredParams } from './params.js';
+import { mirroredParams, channelSettings } from './params.js';
 import { BANKS, LAYOUT, CHANNEL_COUNT, decodeMeterBlob, levelToDb } from './meters.js';
 
 const X32_PORT = 10023;
@@ -21,6 +21,9 @@ export function parseHost(host) {
   if (!m) return null;
   return { address: m[1], port: m[2] ? Number(m[2]) : X32_PORT };
 }
+
+/** Channel settings that aren't mirrored but can be put back when a link is undone. */
+const LINK_WRITES = new Set(Array.from({ length: 32 }, (_, i) => channelSettings(i + 1)).flat().filter(s => !s.watch).map(s => s.path));
 
 export class X32Client extends EventEmitter {
   /**
@@ -151,7 +154,7 @@ export class X32Client extends EventEmitter {
    * The change is tagged as the bridge's own when the console reports it back.
    */
   write(path, type, value) {
-    if (!this.socket || !this.params.has(path)) throw new Error(`Can't write ${path}`);
+    if (!this.socket || !(this.params.has(path) || LINK_WRITES.has(path))) throw new Error(`Can't write ${path}`);
     this._own.set(path, { value, until: Date.now() + 5000 });
     this._sendWithArgs(path, [{ type, value }]);
   }
@@ -208,6 +211,11 @@ export class X32Client extends EventEmitter {
       this._waiters.set(path, list);
       this._send(path);
     });
+  }
+
+  /** Tag the changes the console reports in the next few seconds (a link copies settings by itself). */
+  tagChanges(source, forMs) {
+    this._tag = { source, until: Date.now() + forMs };
   }
 
   _requeryPreamps() {
@@ -283,9 +291,15 @@ export class X32Client extends EventEmitter {
       return;
     }
 
-    const param = this.params.get(msg.address);
-    if (!param || msg.args.length === 0) return;
+    if (msg.args.length === 0) return;
     const value = msg.args[0].value;
+    const param = this.params.get(msg.address);
+    if (!param) {
+      // Not mirrored: only an answer to a readBack() is of interest.
+      const asked = this._waiters.get(msg.address);
+      if (asked) { this._waiters.delete(msg.address); asked.forEach(f => f(value)); }
+      return;
+    }
     const had = this.values.has(msg.address);
     const old = this.values.get(msg.address);
     this.values.set(msg.address, value);

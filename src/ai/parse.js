@@ -13,6 +13,7 @@
 //   "recall the Sunday scene on the FOH"     → a scene recall (the server finds the slot)
 //   "save the monitor scene as Youth night"  → a scene save
 //   "rename ch 13 to Alexa and ch 14 to Matt" → several names at once
+//   "link the keys", "unlink 17 and 18"       → a stereo pair (the server checks it can be linked)
 //   "What's in Yellow's mix?"                 → what is sent into that mix (read only)
 //
 // It never builds a console path itself: what it understands goes to propose_changes (or
@@ -153,9 +154,9 @@ function actionOf(s) {
 
 /** What the bridge never changes, and what is planned for later. */
 const NOT_HERE = [
-  [/\b(?:eq|equali[sz]e|equali[sz]er|treble|bass boost|high ?pass|low ?cut)\b/, 'EQ is never changed by the bridge; do it at the desk.'],
-  [/\b(?:gain|trim|preamp|phantom|48 ?v)\b/, 'Preamp gain and 48V are never changed by the bridge; do it at the desk.'],
-  [/\b(?:gate|compressor|comp|insert|reverb|delay|effects?|fx)\b/, 'Gates, compressors, inserts and effects are never changed by the bridge.'],
+  [/\b(?:eq|equali[sz]e|equali[sz]er|treble|bass boost|high ?pass|low ?cut)\b/, "The bridge can't change EQ yet; do it at the desk."],
+  [/\b(?:gain|trim|preamp|phantom|48 ?v)\b/, "The bridge can't change preamp gain yet, and 48V stays at the desk; do it there."],
+  [/\b(?:gate|compressor|comp|insert|reverb|delay|effects?|fx)\b/, "The bridge can't change gates, compressors, inserts or effects; do it at the desk."],
   [/\b(?:route|routing|patch|repatch)\b/, 'Routing is never changed by the bridge.'],
   [/\b(?:delete|erase|clear) (?:the |a |that )?(?:scene|snapshot)\b/, 'The bridge never deletes scenes; do it at the desk.']
 ];
@@ -351,6 +352,29 @@ function mixQuestionOf(s) {
   return { kind: 'mix', console: 'mon', buses, label: c.ctx.label, understood: [`What's in ${c.ctx.label}`], notUnderstood: [] };
 }
 
+/** "link the keys", "unlink 17 and 18 on the monitor desk" → two channels to link or unlink. */
+function linkOf(s) {
+  const m = s.match(new RegExp(`${PRE}(?:stereo )?(un-?)?(?:link|pair)(?: up)?\\b(.*)$`));
+  if (!m) return null;
+  const on = m[1] ? 0 : 1;
+  const word = on ? 'link' : 'unlink';
+  const no = why => ({ kind: 'unknown', understood: [], notUnderstood: [why] });
+  const where = consoleOf(m[2]);
+  if (where.console === 'both') return no(`One desk at a time: say "${word} the keys on FOH", then the monitor desk.`);
+  const rest = where.rest.replace(/[.!?]+$/, '');
+  if (/\b(?:bus(?:es)?|mix(?:es)?|aux ?in|matrix|mtx|dcas?)\b/.test(rest)) return no('Only input channels can be linked from here; do buses and the rest at the desk.');
+  // Numbers are the channels named, not a range: "13 and 15" is two channels.
+  const nums = [...rest.matchAll(/\b(\d{1,2})\b/g)].map(x => +x[1]);
+  const named = nums.length ? [] : targetsOf(rest).targets.filter(t => t.ch).flatMap(t => t.ch);
+  let channels = [...new Set(nums.length ? nums : named)];
+  // One channel named: it can only pair with its one neighbour, and the plan names both.
+  if (channels.length === 1) channels = channels[0] % 2 ? [channels[0], channels[0] + 1] : [channels[0] - 1, channels[0]];
+  if (channels.length !== 2) return no(`Which two channels? Say "${word} 17 and 18" or "${word} the keys".`);
+  if (channels.some(c => c < 1 || c > 32)) return no('Channels are 1 to 32.');
+  const cid = where.console || 'foh';
+  return { kind: 'link', console: cid, channels, on, understood: [`${on ? 'Link' : 'Unlink'} channels ${channels.join(' and ')} on ${ON(cid)}`], notUnderstood: [] };
+}
+
 /** "make the keys blue", "colour channel 8 red (inverted)" → scribble-strip colours. */
 function colourOf(raw, s0) {
   const where = consoleOf(s0);
@@ -447,6 +471,7 @@ function problemOf(s) {
  * @returns {{kind: 'changes', title: string, input: object, understood: string[], notUnderstood: string[]}
  *   | {kind: 'scene', scenes: Array<{action: 'recall'|'save', console?: 'foh'|'mon'|'both', slot?: number, name?: string}>, understood: string[], notUnderstood: string[]}
  *   | {kind: 'troubleshoot', query: object, understood: string[], notUnderstood: string[]}
+ *   | {kind: 'link', console: 'foh'|'mon', channels: number[], on: 0|1, understood: string[], notUnderstood: string[]}
  *   | {kind: 'mix', console: 'mon', buses: number[], label: string, understood: string[], notUnderstood: string[]}
  *   | {kind: 'unknown', understood: string[], notUnderstood: string[]}}
  */
@@ -469,6 +494,9 @@ function parseText(text) {
 
   const asked = mixQuestionOf(s0);
   if (asked) return asked;
+
+  const linked = linkOf(s0);
+  if (linked) return linked;
 
   const labelled = sceneOf(raw, s0) || namesOf(raw, s0) || nameOf(raw, s0) || colourOf(raw, s0);
   if (labelled) return labelled;

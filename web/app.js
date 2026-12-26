@@ -10,7 +10,7 @@
   const api = async (url, opts = {}) => {
     const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) { const e = new Error(body.error || `Request failed (${res.status})`); e.needPin = !!body.needPin; throw e; }
+    if (!res.ok) { const e = new Error(body.error || `Request failed (${res.status})`); e.needPin = !!body.needPin; e.confirmLink = !!body.confirmLink; throw e; }
     return body;
   };
 
@@ -402,14 +402,14 @@
       const first = el('div', 'plan-group');
       first.append(el('h3', null, 'Before applying'));
       const ul0 = el('ul');
-      for (const st of plan.steps) ul0.append(el('li', null, `${st.title}: ${st.detail}`));
+      for (const st of plan.steps) ul0.append(el('li', null, st.title ? `${st.title}: ${st.detail}` : st.detail));
       first.append(ul0);
       list.append(first);
     }
     for (const [id, label] of [['foh', 'FOH X32'], ['mon', 'Monitor X32']]) {
       const ch = plan.changes.filter(c => c.console === id);
       // A fix or a Levels change touches one console; don't list the other as "already right".
-      if (!ch.length && /^(Fix|Levels):|^(Recall scene|Save a scene)/.test(plan.title)) continue;
+      if (!ch.length && /^(Fix|Levels):|^(Recall scene|Save a scene)|^Ask: (Link|Unlink) channels/.test(plan.title)) continue;
       const g = el('div', 'plan-group');
       const head = `${label}: ${ch.length ? `${ch.length} change${ch.length === 1 ? '' : 's'}` : 'already right'}`;
       const ul = el('ul');
@@ -490,8 +490,9 @@
       : r.results.length === 1 ? 'The change landed on the console.' : `All ${r.results.length} changes landed on the consoles.`;
     $('#result-list').replaceChildren(...r.results.map(x => stepItem({
       title: x.what,
-      status: x.landed ? 'ok' : 'problem',
+      status: !x.landed ? 'problem' : x.mismatch ? 'warn' : 'ok',
       detail: !x.landed ? 'The console reported a different value.'
+        : x.detail ? x.detail
         : x.action === 'sceneLoad' ? `Recalled. ${x.moved} mute, fader, send, name or colour setting${x.moved === 1 ? '' : 's'} changed; Undo can put those back.`
           : 'Confirmed on the console.'
     })));
@@ -526,7 +527,12 @@
     const confirmLive = !!lock?.on;
     if (confirmLive && !confirm('The service is on. Have you checked this undo with whoever is at the desk?')) return false;
     try {
-      const r = await act(`/api/applied/${id}/undo`, { confirmLive });
+      let r;
+      try { r = await act(`/api/applied/${id}/undo`, { confirmLive }); } catch (e) {
+        if (!e.confirmLink) throw e;
+        if (!confirm(`${e.message} Go ahead?`)) return false;
+        r = await act(`/api/applied/${id}/undo`, { confirmLive, confirmLink: true });
+      }
       const notes = r.results.filter(x => x.action && x.why).map(x => `\n• ${x.why}`).join('');
       const bits = [];
       if (r.restored) bits.push(`${r.restored} put back`);
@@ -545,7 +551,7 @@
   let ts = null; // { problems, channels, people, wedges }
   let query = null;
   let tsTimer = null;
-  const BADGE = { ok: 'OK', problem: 'Problem', check: 'By hand', unknown: '…' };
+  const BADGE = { ok: 'OK', problem: 'Problem', warn: 'Look', check: 'By hand', unknown: '…' };
   async function loadTroubleshoot() {
     if (!ts) ts = await api('/api/troubleshoot');
     const box = $('#problems');
