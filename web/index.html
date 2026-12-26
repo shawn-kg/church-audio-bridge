@@ -100,6 +100,7 @@
           <h2>Applied</h2>
           <p id="result-summary" class="verdict"></p>
           <ol id="result-list" class="steps"></ol>
+          <div class="row-btns"><button id="result-undo" class="btn" type="button" hidden>Undo</button></div>
         </div>
         <div class="plan-anchor" hidden></div>
         <div id="applied-card" class="card">
@@ -140,19 +141,14 @@
         </div>
       </div>
     </details>
-    <div id="ask-main">
-      <div class="card">
+    <div id="ask-main" class="card ask-main">
+      <div class="card-head">
         <h2>Ask</h2>
-        <p class="note">Ask a question or say what you want in plain words. The bridge looks at both consoles and answers, or makes a plan to review. Nothing changes until you review the plan and press Apply. It can change faders, mutes and sends; EQ, gain, 48V and routing stay on the desk.</p>
+        <button id="ask-new" class="btn" type="button" hidden>New conversation</button>
+      </div>
+      <div id="ask-empty" class="ask-empty">
+        <p class="note">Say what you need in plain words: a question about the desks, or a change. The bridge looks at both consoles and answers, or makes a plan. Nothing changes until you check the plan and apply it with the team PIN. EQ, gain, 48V and routing stay on the desk.</p>
         <p id="ask-who" class="note"></p>
-        <form id="ask-form" class="form ask-form">
-          <label for="ask-text" class="sr">What do you want?</label>
-          <textarea id="ask-text" name="text" rows="2" maxlength="500" placeholder="In Red's ears: more keys, less bass" required></textarea>
-          <div class="ask-row">
-            <button class="btn primary" type="submit">Ask</button>
-            <button id="ask-new" class="btn" type="button" hidden>New question</button>
-          </div>
-        </form>
         <div class="examples" aria-label="Examples">
           <span class="note">Try:</span>
           <button type="button" class="chip">Mute channel 8</button>
@@ -165,15 +161,13 @@
           <button type="button" class="chip">What's in Yellow's mix?</button>
           <button type="button" class="chip">Is anything muted that shouldn't be?</button>
         </div>
-        <p id="ask-msg" class="msg" role="status"></p>
-        <div id="ask-thread" class="ask-thread" aria-live="polite"></div>
-        <div id="ask-reply" class="ask-reply" hidden>
-          <div id="ask-got" hidden><h3>Understood</h3><ul id="ask-understood"></ul></div>
-          <div id="ask-missed" hidden><h3>Not understood</h3><ul id="ask-not"></ul></div>
-          <div id="ask-same" hidden><h3>Already so</h3><ul id="ask-already"></ul></div>
-        </div>
       </div>
-      <div class="plan-anchor" hidden></div>
+      <div id="ask-thread" class="ask-thread" aria-live="polite"></div>
+      <form id="ask-form" class="ask-form">
+        <label for="ask-text" class="sr">What do you need?</label>
+        <textarea id="ask-text" name="text" rows="2" maxlength="500" placeholder="In Red's ears: more keys, less bass" required></textarea>
+        <button class="btn primary" type="submit">Send</button>
+      </form>
     </div>
   </section>
 
