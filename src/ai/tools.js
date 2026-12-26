@@ -229,10 +229,39 @@ function getStatus(_, ctx) {
   return out;
 }
 
-function getSetup() {
+/** A channel's name as its scribble strip shows it, or null when blank, unread or still the default ("Ch 13"). */
+export function deskName(c, ch) {
+  const n = String(c?.get?.(`/ch/${two(ch)}/config/name`) ?? '').trim();
+  return n && !/^ch\.?\s*\d{1,2}$/i.test(n) ? n : null;
+}
+
+/**
+ * A console's channel names for the simple reader: [lower-case name, channels, name as on the desk],
+ * one entry per name (a name on two strips carries both), longest first.
+ */
+export function deskNames(c) {
+  const by = new Map();
+  for (let ch = 1; ch <= 32; ch++) {
+    const n = deskName(c, ch);
+    if (!n) continue;
+    const k = n.toLowerCase();
+    if (!by.has(k)) by.set(k, [k, [], n]);
+    by.get(k)[1].push(ch);
+  }
+  return [...by.values()].sort((a, b) => b[0].length - a[0].length);
+}
+
+function getSetup(input, ctx) {
+  const foh = ctx?.consoles?.foh;
+  const mon = ctx?.consoles?.mon;
+  const micName = ch => deskName(mon, ch) ?? deskName(foh, ch);
   return {
-    channels: Object.entries(CHANNELS).map(([n, c]) => ({ channel: Number(n), name: c.name, needs_48v: !!c.phantom })),
-    in_ears: Object.entries(IN_EARS).map(([id, p]) => ({ id, person: p.label, mic_channel: p.channel, console: 'mon', bus: p.bus, output: p.output })),
+    channels: Object.entries(CHANNELS).map(([n, c]) => {
+      const name = deskName(foh, +n);
+      const monName = deskName(mon, +n);
+      return { channel: Number(n), name, ...(monName && monName !== name ? { mon_name: monName } : {}), stage_name: c.name, needs_48v: !!c.phantom };
+    }),
+    in_ears: Object.entries(IN_EARS).map(([id, p]) => ({ id, person: p.label, mic_channel: p.channel, mic_name: micName(p.channel), console: 'mon', bus: p.bus, output: p.output })),
     wedges: Object.entries(WEDGES).map(([id, w]) => ({ id, label: w.label, console: 'mon', bus: w.bus })),
     foh_matrices: { pa: MATRICES.pa, stream: MATRICES.stream, subs: MATRICES.subs },
     p16s: { console: P16_CONSOLE, players: Object.entries(P16S).map(([id, p]) => ({ id, label: p.label, chained_from: p.chainedFrom || null })) },

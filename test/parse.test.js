@@ -147,6 +147,51 @@ test('"Follow one channel" walks any channel to any destination, and refuses non
 });
 
 const fast = { ping: 200, xremote: 500, offlineAfter: 800, pace: 0, passes: 2 };
+const targetsIn = r => r.input.changes.map(c => c.target);
+
+test('desk names are understood', () => {
+  const r = parse('mute alexa', { names: [['alexa', [13]]] });
+  assert.equal(r.kind, 'changes');
+  assert.deepEqual(targetsIn(r), ['ch/13']);
+  assert.match(r.understood[0], /^Alexa \(ch 13\)/);
+});
+
+test('a desk name beats a stage word', () => {
+  assert.deepEqual(targetsIn(parse('mute keys', { names: [['keys', [21]]] })), ['ch/21']);
+});
+
+test('one desk name on two channels', () => {
+  const r = parse('unmute vox', { names: [['vox', [13, 14]]] });
+  assert.deepEqual(targetsIn(r), ['ch/13', 'ch/14']);
+  assert.match(r.understood[0], /13/);
+  assert.match(r.understood[0], /14/);
+});
+
+test('stage words still work alongside desk names', () => {
+  assert.deepEqual(targetsIn(parse('mute the kick', { names: [['alexa', [13]]] })), ['ch/24']);
+});
+
+test('rename by desk name', () => {
+  const r = parse('rename alexa to Maria', { names: [['alexa', [13]]] });
+  assert.deepEqual(r.input.changes.map(c => [c.target, c.setting, c.name]), [['ch/13', 'name', 'Maria']]);
+});
+
+test("a person's mix still works when their channel carries their name", () => {
+  const r = parse("In Red's ears: more keys", { names: [['red', [13]]] });
+  assert.deepEqual(r.input.changes.map(c => [c.console, c.target]), [['mon', 'ch/17'], ['mon', 'ch/18']]);
+});
+
+test('a short desk name does not take a word out of a longer stage phrase', () => {
+  assert.deepEqual(targetsIn(parse('mute band talkback', { names: [['talkback', [1]]] })), ['ch/2']);
+  assert.deepEqual(targetsIn(parse('mute aux keys', { names: [['keys', [17, 18]]] })), ['ch/21', 'ch/22']);
+  assert.deepEqual(targetsIn(parse('turn the snare bottom down', { names: [['snare', [25, 26]]] })), ['ch/26']);
+  assert.deepEqual(targetsIn(parse('wireless 3 up', { names: [['wireless', [9]]] })), ['ch/10']);
+});
+
+test('without desk names nothing changes', () => {
+  assert.deepEqual(parse('mute alexa'), parse('mute alexa', {}));
+});
+
 const until = async (fn, ms = 5000) => { const end = Date.now() + ms; while (!fn()) { if (Date.now() > end) throw new Error('timed out'); await new Promise(r => setTimeout(r, 25)); } };
 
 test('over HTTP: Ask needs the team PIN, builds a plan, and only Apply changes the console', async () => {
@@ -181,6 +226,12 @@ test('over HTTP: Ask needs the team PIN, builds a plan, and only Apply changes t
     assert.deepEqual([t.status, t.body.kind, t.body.query], [200, 'troubleshoot', { problem: 'inear', person: 'blue' }]);
     const u = await post('/api/ask', { pin: '1234', text: 'EQ the kick' });
     assert.equal(u.body.kind, 'unknown');
+
+    // A channel renamed on the desk is found by its new name.
+    foh.set('/ch/13/config/name', 'Alexa');
+    await until(() => clients.get('foh').get('/ch/13/config/name') === 'Alexa');
+    const named = await post('/api/ask', { pin: '1234', simple: true, text: 'mute Alexa' });
+    assert.deepEqual(named.body.plan.changes.map(c => c.path), ['/ch/13/mix/on']);
 
     const before = mon.values.get('/ch/17/mix/05/level');
     const r = await post('/api/ask', { pin: '1234', text: "In Red's ears: more keys" });

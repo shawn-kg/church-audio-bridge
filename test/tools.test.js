@@ -55,6 +55,42 @@ test('every tool has a strict object schema, and the list never offers EQ, gain,
   assert.deepEqual(toolSpecs().map(t => Object.keys(t)), TOOLS.map(() => ['name', 'description', 'input_schema']));
 });
 
+test("get_setup uses the desk's names", () => {
+  const names = { '/ch/13/config/name': 'Alexa' };
+  const setup = ok(runTool('get_setup', {}, ctxFor(both({ values: names }, { values: names }))));
+  const ch = setup.channels.find(c => c.channel === 13);
+  assert.equal(ch.name, 'Alexa');
+  assert.equal(ch.stage_name, 'Red');
+  assert.equal('mon_name' in ch, false);
+  assert.equal(setup.in_ears.find(p => p.id === 'red').mic_name, 'Alexa');
+});
+
+test('get_setup shows a monitor name that differs', () => {
+  const setup = ok(runTool('get_setup', {}, ctxFor(both({ values: { '/ch/13/config/name': 'Alexa' } }, { values: { '/ch/13/config/name': 'Lexi' } }))));
+  const ch = setup.channels.find(c => c.channel === 13);
+  assert.equal(ch.name, 'Alexa');
+  assert.equal(ch.mon_name, 'Lexi');
+  assert.equal(setup.in_ears.find(p => p.id === 'red').mic_name, 'Lexi');
+});
+
+test('get_setup ignores blank and default names', () => {
+  const setup = ok(runTool('get_setup', {}, ctxFor(both({ values: { '/ch/14/config/name': '', '/ch/15/config/name': 'Ch 15', '/ch/16/config/name': 'CH16' } }))));
+  for (const [n, stage] of [[14, 'Green'], [15, 'Blue'], [16, 'Yellow']]) {
+    const ch = setup.channels.find(c => c.channel === n);
+    assert.equal(ch.name, null, `ch ${n}`);
+    assert.equal(ch.stage_name, stage);
+  }
+});
+
+test('get_setup works with a console offline', () => {
+  const off = { status: 'offline', synced: false, get: () => undefined };
+  const setup = ok(runTool('get_setup', {}, ctxFor({ foh: off, mon: off })));
+  const ch = setup.channels.find(c => c.channel === 13);
+  assert.equal(ch.name, null);
+  assert.equal(ch.stage_name, 'Red');
+  assert.equal(setup.in_ears.find(p => p.id === 'red').mic_name, null);
+});
+
 test('bad input is refused with a reason, not run', () => {
   const ctx = ctxFor(both());
   assert.match(runTool('get_channels', { console: 'stage' }, ctx).error, /one of foh, mon/);
@@ -71,7 +107,7 @@ test('reads: status, setup, channels (with the real preamp, or the link for the 
   assert.equal(st.consoles.mon.connected, true);
   assert.equal(st.limits.foh.mainMaxDb, 0);
   const setup = ok(runTool('get_setup', {}, ctx));
-  assert.deepEqual(setup.in_ears.find(p => p.person === 'Red'), { id: 'red', person: 'Red', mic_channel: 13, console: 'mon', bus: 5, output: 1 });
+  assert.deepEqual(setup.in_ears.find(p => p.person === 'Red'), { id: 'red', person: 'Red', mic_channel: 13, mic_name: null, console: 'mon', bus: 5, output: 1 });
   let ch = ok(runTool('get_channels', { console: 'foh', channels: [13] }, ctx)).channels[0];
   assert.equal(ch.preamp, 12);
   assert.equal(ch.phantom_48v, false);

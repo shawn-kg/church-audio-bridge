@@ -56,7 +56,20 @@ const EARS = "(?:in[- ]?ears?|ears?|iems?|mix|monitors?|pack)";
 const NUM = '([+-]?\\d+(?:\\.\\d+)?)';
 
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The desk's channel names for the parse in progress (lower case, longest first), set by parse(). */
+let deskNames = [];
+const deskLabel = n => n.replace(/\b\w/g, c => c.toUpperCase());
+
 const THING_RE = new RegExp(`\\b(${THINGS.map(([w]) => esc(w)).join('|')})\\b`, 'g');
+const STAGE = new Map(THINGS);
+const phraseRe = words => new RegExp(`\\b(${words.map(esc).join('|')})\\b`, 'g');
+
+/** The stage list's words with the desk's names laid over them, as one longest-first pattern. */
+function withDeskNames() {
+  const lookup = new Map(STAGE);
+  for (const [n, ch, shown] of deskNames) lookup.set(n, { label: shown || deskLabel(n), ch });
+  return { re: phraseRe([...lookup.keys()].sort((a, b) => b.length - a.length)), lookup };
+}
 
 /** Where a clause's changes go: FOH (the room) or a mix on the monitor X32. */
 function contextOf(s) {
@@ -100,7 +113,11 @@ function targetsOf(s) {
   take(/\b(?:matrix|mtx) ?(\d)\b/g, (_, n) => (+n >= 1 && +n <= 6 ? { label: `Matrix ${n}`, mtx: +n } : { bad: `matrix ${n}` }));
   take(/\b(?:bus|mix) ?(\d{1,2})\b/g, (_, n) => (+n >= 1 && +n <= 16 ? { label: `Bus ${n}`, bus: +n } : { bad: `bus ${n}` }));
   take(/\b(?:main (?:l\/?r|left right|fader|mix|out)|master fader|the master|main(?! talkback))\b/g, () => ({ label: 'Main L/R', main: true }));
-  rest = rest.replace(THING_RE, w => { out.push(THINGS.find(([x]) => x === w)[1]); return ' '; });
+  // The desk's names and the stage list's words in one pass, longest phrase first, so "band talkback"
+  // isn't split by a strip called "Talkback". On the same words the desk's name wins: a scribble
+  // strip says what is there today.
+  const { re, lookup } = deskNames.length ? withDeskNames() : { re: THING_RE, lookup: STAGE };
+  rest = rest.replace(re, w => { out.push(lookup.get(w)); return ' '; });
   return { targets: out, rest };
 }
 
@@ -433,7 +450,16 @@ function problemOf(s) {
  *   | {kind: 'mix', console: 'mon', buses: number[], label: string, understood: string[], notUnderstood: string[]}
  *   | {kind: 'unknown', understood: string[], notUnderstood: string[]}}
  */
-export function parse(text) {
+export function parse(text, { names = [] } = {}) {
+  deskNames = [...names].filter(([n, ch]) => n && ch?.length).sort((a, b) => b[0].length - a[0].length);
+  try {
+    return parseText(text);
+  } finally {
+    deskNames = [];
+  }
+}
+
+function parseText(text) {
   const raw = String(text || '').slice(0, 500);
   const s0 = raw.toLowerCase().replace(/[“”]/g, '"').replace(/’/g, "'").replace(/\s+/g, ' ').trim();
   const help = { kind: 'unknown', understood: [], notUnderstood: s0 ? [raw.trim()] : [] };
