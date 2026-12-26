@@ -787,6 +787,31 @@
     $('#result-card').hidden = true;
     plan = null;
   }
+  // The conversation is kept in this browser tab, so a reload doesn't lose it. Plans aren't kept:
+  // a plan is checked against the desks when it's made, so after a reload it's asked for again.
+  const KEEP = 'ask-thread';
+  function saveThread() {
+    const messages = [...thread.querySelectorAll(':scope > .bubble:not(.pending)')].map(b => ({
+      who: b.classList.contains('q') ? 'q' : 'a',
+      text: b.querySelector(':scope > .text')?.textContent || b.querySelector('.verdict')?.textContent || '',
+      meta: b.querySelector(':scope > .meta')?.textContent || undefined,
+      hadPlan: !!b.querySelector(':scope > .plan-anchor') || undefined
+    })).filter(m => m.text).slice(-40);
+    try { sessionStorage.setItem(KEEP, JSON.stringify({ conversation, messages })); } catch { /* private mode: just don't keep it */ }
+  }
+  let saveTimer = null;
+  new MutationObserver(() => { clearTimeout(saveTimer); saveTimer = setTimeout(saveThread, 300); }).observe(thread, { childList: true, subtree: true });
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(KEEP) || 'null');
+    if (kept?.messages?.length) {
+      conversation = kept.conversation || null;
+      for (const m of kept.messages) {
+        const d = bubble(m.who, m.text, m.meta ? el('span', 'meta', m.meta) : null);
+        if (m.hadPlan) d.append(el('p', 'note', 'This plan was not kept after the page reloaded. Ask again to see it.'));
+      }
+    }
+  } catch { /* nothing kept */ }
+
   document.querySelectorAll('#ask-main .chip').forEach(b => b.addEventListener('click', () => {
     $('#ask-text').value = b.textContent;
     $('#ask-form').requestSubmit();
@@ -798,6 +823,7 @@
     conversation = null;
     parkCards();
     thread.replaceChildren();
+    try { sessionStorage.removeItem(KEEP); } catch { /* fine */ }
     showEmpty();
     $('#ask-text').focus();
   });
