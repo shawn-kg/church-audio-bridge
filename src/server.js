@@ -14,7 +14,7 @@ import { diagnose, PROBLEMS, p16Choices, traceChoices } from './troubleshoot.js'
 import { parse } from './ai/parse.js';
 import { PROVIDERS, providerFor, providersFrom } from './ai/providers.js';
 import { runAgent, isProviderTrouble } from './ai/agent.js';
-import { runTool, toolSpecs, describeMix } from './ai/tools.js';
+import { runTool, toolSpecs, describeMix, deskNames } from './ai/tools.js';
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { GROUPS, buildSetup } from './setups.js';
 import { listMixes, strips, buildLevels } from './levels.js';
@@ -610,7 +610,7 @@ export function createServer(ctx) {
         }
 
         // The simple reader.
-        const p = parse(text);
+        const p = parse(text, { names: deskNames(ctx.clients.get('foh')) });
         const out = { kind: p.kind, understood: p.understood, notUnderstood: p.notUnderstood, by: 'parser', notice: failed.length ? `The AI couldn't answer (${failed.join(' ')}), so the simple reader did.` : null };
         if (p.kind === 'troubleshoot') return send(res, 200, { ...out, query: p.query });
         if (p.kind === 'mix') {

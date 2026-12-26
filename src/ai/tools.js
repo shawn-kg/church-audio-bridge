@@ -235,6 +235,22 @@ export function deskName(c, ch) {
   return n && !/^ch\.?\s*\d{1,2}$/i.test(n) ? n : null;
 }
 
+/**
+ * A console's channel names for the simple reader: [lower-case name, channels, name as on the desk],
+ * one entry per name (a name on two strips carries both), longest first.
+ */
+export function deskNames(c) {
+  const by = new Map();
+  for (let ch = 1; ch <= 32; ch++) {
+    const n = deskName(c, ch);
+    if (!n) continue;
+    const k = n.toLowerCase();
+    if (!by.has(k)) by.set(k, [k, [], n]);
+    by.get(k)[1].push(ch);
+  }
+  return [...by.values()].sort((a, b) => b[0].length - a[0].length);
+}
+
 function getSetup(input, ctx) {
   const foh = ctx?.consoles?.foh;
   const mon = ctx?.consoles?.mon;
