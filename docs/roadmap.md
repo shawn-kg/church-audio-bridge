@@ -4,20 +4,28 @@ _This file is the master copy. Update it in the same pull request as any change 
 
 Four new features are planned for the sound assistant, in the order below. Waves is first because every piece of it already exists. None starts until the bridge has been tested at church against the real X32s. Each will be its own pull request against `main`.
 
+**Going through the roadmap with the owner, for the new page (started 2026-12-26):** done: the common pattern (below) and 1, Waves. Next: 2, linking (a decision is waiting), then 3, scenes with routing, 4, processing, flows, and the other open items. Each item gets a line on how it looks in Ask and its panels, and its decision.
+
 The safety rules stay as they are unless a decision at the end of this doc changes them. The AI only proposes plans, and a person applies them with the team PIN.
 
 ## Direction: Ask at the centre
 
 Ask becomes the main feature of the bridge, on the page and in the code. Everything else becomes a predefined flow that runs through Ask, and new flows can be added over time.
 
-**On the page.** Ask sits at the top of the first screen, the first thing anyone sees. Status, Start up, Levels, Troubleshoot, History and Settings sit below it as sections, not as equal tabs.
+**On the page (built 2026-12-26).** Four sections in a side menu: **Ask, Status, History, Settings**. Ask opens first and is a conversation. Start up and Something wrong? (the old Troubleshoot) are folding panels above it, and Levels is on Status.
+
+**How every feature fits the page (agreed 2026-12-26).** Each feature below follows the same pattern:
+
+- It can be typed in Ask (with the AI, and with the simple reader where the phrase is simple). Routine things also get a button in a panel.
+- Every plan appears in the conversation, with the PIN and Apply inside the reply, whether it was typed or came from a button.
+- Steps that take time report back as messages in the thread as they happen (for example "Waves button pressed ✓ · SuperRack running ✓ · USB card at 48 kHz ✓ · signal on 8–16 …").
 
 **In the code.** Ask is the engine: understand the request, look at both desks, build a plan, check it against the safety rules, show it, apply it with the PIN, read it back and keep an undo. Today Start up, Levels, Troubleshoot and Ask each build plans their own way; they would all go through this one path.
 
 **Flows.** A flow is a saved, named recipe that runs through Ask, shown as a button. Examples:
 
 - Sunday start up (English or Malayalam): mute and unmute the right channels, press the Stream Deck buttons
-- Turn on Waves: open SuperRack, check the Mac, press the button, check channels 8–16
+- Turn on Waves: press the Stream Deck button, check the Mac, check channels 8–16
 - Each Troubleshoot problem: “someone can’t hear themselves”, “no livestream sound” and the rest
 - After-service snapshot and the weekly summary
 
@@ -28,15 +36,15 @@ A flow can ask for what it needs first (which service, which person), then makes
 1. Ask notices a request worth keeping, for example one made several Sundays in a row, or a multi-step plan that applied cleanly and read back correctly.
 2. After that plan is applied, Ask suggests saving it as a flow, with a name and the questions it would ask next time (for example “which person?” in place of “Joji”).
 3. A person reviews the proposed flow, its steps and its button, and saves it with the team PIN. Nothing is saved without that.
-4. The flow appears as a button under Ask. Running it builds a plan the usual way, under the same safety rules.
+4. The flow appears as a button in the panel it belongs to (Start up or Something wrong?). Running it builds a plan in the conversation the usual way, under the same safety rules.
 
-Sections that hold flows also get an **Add flow** button, for adding one on purpose rather than waiting for a suggestion:
+The panels that hold flows also get an **Add flow** button, for adding one on purpose rather than waiting for a suggestion:
 
 - Start up: a new service setup, e.g. “youth night” or “Christmas with the choir”
-- Troubleshoot: a new problem to check for, e.g. “the choir mics are quiet”
-- Levels: a saved mix setup, e.g. “acoustic set”
+- Something wrong?: a new problem to check for, e.g. “the choir mics are quiet”
+- Levels (on Status): a saved mix setup, e.g. “acoustic set”
 
-The button opens Ask with that section already chosen. You describe the flow in plain words, Ask drafts its steps and questions, and it is reviewed and saved with the team PIN, exactly like a recommended one. The new button then appears in that section.
+The button starts a conversation in Ask with that panel already chosen. You describe the flow in plain words, Ask drafts its steps and questions, and it is reviewed and saved with the team PIN, exactly like a recommended one. The new button then appears in that section.
 
 Flows can be renamed, changed or retired the same way, by asking.
 
@@ -49,30 +57,36 @@ Open questions:
 
 ## 1. Turn on Waves from Ask
 
-Typing “turn on Waves” in Ask should make a plan that, once applied with the PIN, brings Waves up and proves it works. Today Ask doesn’t understand the phrase; only the Start up tab can turn Waves on.
+**Decided 2026-12-26 (owner): the Stream Deck button does it all.** The bridge never opens SuperRack itself; the Waves button on the Stream Deck (pressed through Companion) brings SuperRack up.
 
-The plan’s steps:
+How it works on the page:
 
-1. If SuperRack Performer isn’t running, open it and wait for it to start. SuperRack reopens the last session on its own, so the bridge doesn’t pick a session.
-2. Check that the Mac sees the X32 USB card at 48 kHz. If not, stop and say what to fix.
-3. Press the Waves button on the Stream Deck through Companion.
-4. Watch FOH channels 8–16, which come back from SuperRack, and report which have signal. Silence means Waves or the session isn’t working.
+- A **Turn on Waves** button at the top of the Start up panel, always visible beside the other Stream Deck buttons. Today the Waves card only appears after ticking "Use Waves (SuperRack)" at the bottom of the who's-playing list, and the owner couldn't find it. That tick box stays, but only to decide whether the service plan includes the Waves return channels.
+- Typing "turn on Waves" in Ask gives the same plan (teach the simple reader the phrase and give the AI a Waves tool).
 
-New work: open SuperRack if it isn’t running (Start up currently refuses instead); teach the simple reader and the AI the phrase; give the AI a Waves tool that builds this plan.
+The plan, shown in the conversation; after Apply each step reports back as a message:
 
-Already built: the Mac checks, the Companion button press and the channel 8–16 signal check.
+1. Press the Waves button on the Stream Deck through Companion.
+2. Wait, then check SuperRack Performer is running and the Mac sees the X32 USB card at 48 kHz. If not, say what to check: the button, Companion, or SuperRack's session.
+3. Watch FOH channels 8–16, which come back from SuperRack, and report which have signal. Silence means Waves or the session isn't working.
+
+Already built: the Mac checks, the Companion button press and the channel 8–16 signal check. New: the always-visible button, the plan with progress messages in the conversation, the phrase in the reader and the AI tool.
 
 Check at church first:
 
 - [ ] The bridge reports SuperRack as running when it’s open (it looks for a program named “SuperRack Performer”)
 - [ ] The Waves button in Settings points at the right Stream Deck button
-- [ ] Whether that Stream Deck button opens SuperRack itself
+- [ ] That Stream Deck button opens SuperRack itself (the owner's decision assumes it does)
 
 One limit: the bridge can’t see which session SuperRack loaded. Leave the Sunday session loaded when closing SuperRack after a service.
 
 ## 2. Link two channels together
 
 Saying “link channels 13 and 14” (or a pair of buses) should make a plan that links them as a stereo pair on the chosen console. Today the reader doesn’t understand it, and the AI has no linking tool.
+
+**In the new page (proposed 2026-12-26, not yet agreed):** typed in Ask, by number or name ("link the keys"); the plan in the reply names the console and refuses pairs the X32 can't link. Levels already shows a linked pair as one fader. The bridge reads the desk's own link preferences (`/config/linkcfg`: preamp, EQ, dynamics, fader and mute) before building the plan, so the plan can say exactly what the link will copy.
+
+**Next session starts here:** the owner was choosing between refusing the link when the desk would copy EQ or dynamics (and saying what to change in the desk's link preferences: the suggestion, since it keeps processing off-limits), or allowing it with a warning listing what gets copied.
 
 The X32 only links odd–even neighbours (1–2, 13–14, and so on), so the plan must refuse other pairs and say why.
 
@@ -105,6 +119,7 @@ This is the biggest change to the safety rules, so it comes last and only if wan
 
 Smaller items from earlier work, not yet started:
 
+- [ ] Polish left from the Ask page review (2026-12-26): the phone keyboard stays up after Send; the service-lock line only shows inside Start up and on Status (on Ask only as a plan's tick box); a troubleshoot fix waiting in the conversation is only put away once Something wrong? is reopened; the header status line is a live region rebuilt every 2 s, so screen readers repeat it; the phone menu has no backdrop and doesn't move focus; the Start up plan reply repeats the whole plan title; "Check it" loads the troubleshoot list twice
 - [ ] Install-day self-test: one button that checks both consoles, Companion, the Mac and the AI keys, and reports what’s wrong
 - [ ] Restore from snapshot: put a console back to an after-service snapshot, as a plan
 - [x] Weekly team message: the weekly summary is emailed to the sound team through the church's Gmail (app password), after each Sunday's snapshot. Built 2026-12-19, tested against a fake mail server; the first real send happens at church. Set up in Settings → Weekly summary email
@@ -196,8 +211,7 @@ Routing not read yet: output delays, the AES/EBU and recorder outputs, bus and m
 | Feature | Decision | Options |
 | --- | --- | --- |
 | Ask at the centre | When does Ask recommend saving a request as a flow? (Flows are added by Ask’s recommendation or a section’s Add flow button, and saved with the PIN.) | After a request repeats (e.g. 3 times) · after any multi-step plan that applied cleanly · only when someone asks |
-| Waves from Ask | Should the Stream Deck button or the bridge open SuperRack? | Bridge opens it, then presses the button · the button does it all |
-| Linking channels | What may a link copy? | Level, mute and sends only · anything, with a warning listing the processing copied |
+| Linking channels | What happens when the desk's link preferences would copy EQ or dynamics? | Refuse and say what to change at the desk (suggested) · allow with a warning listing what gets copied |
 | Scenes with routing | How far may the AI change routing? | Sends and bus assignments · plus outputs and P16 slots · plus the input patch |
 | Processing in scenes | Allow it at all? | No · EQ, gate and compressor only, never 48V |
 | Any X32 command | Which risk level does each area get, and what is never allowed? | Start from the four levels above and adjust per area |
