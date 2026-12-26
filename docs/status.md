@@ -8,7 +8,7 @@ _Read this first in every session; update it in every pull request. Newest entri
 - **First church test done (2026-12-19), with the real X32s.** It found the problems fixed in "Church test fixes" below; those fixes are tested against the simulator only and need trying at church again.
 - The repo is public. `main` is protected by the "Protect Main" ruleset: pull request required, five CI checks required.
 - **Ask uses the names on the desk** (2026-12-26, simulator only): the AI's setup lookup gives each channel's scribble-strip name first and the stage list's name only as `stage_name`; the simple reader finds channels by their desk names ("mute Alexa" after renaming ch 13). At church Ask had said the red mic was "Red" while the strip said something else.
-- **Next big change is planned:** Ask as a conversation with four sections (Ask, Status, History, Settings). Design `docs/superpowers/specs/2026-12-26-ask-at-centre-design.md`, plan `docs/superpowers/plans/2026-12-26-ask-at-centre.md` (Tasks 4–7, branch `claude/ask-at-centre`).
+- **The page is now four sections** (2026-12-26, simulator only): a side menu (a Menu button on phones) with **Ask, Status, History, Settings**. Ask opens first and is a conversation: every reply is a message, a plan sits inside its reply with PIN and Apply, the result and Undo come back as the next message, and the conversation survives a reload (plans don't). Start up and Something wrong? (the old Troubleshoot) are folding panels above the conversation; plans built there go into the conversation. Status has the console cards, the channel list (folded by default) and Levels with its faders. The header always shows both consoles and the lock state. Design `docs/superpowers/specs/2026-12-26-ask-at-centre-design.md`, plan `docs/superpowers/plans/2026-12-26-ask-at-centre.md`.
 - 118 tests pass locally on Node 22 (CI runs Node 20 and 22 on Linux, Node 22 on macOS).
 
 ## Church test fixes (2026-12-21), to try at church
@@ -35,13 +35,12 @@ At church next time:
 
 ## Next
 
-1. **Ask as a conversation** (`docs/superpowers/plans/2026-12-26-ask-at-centre.md`, Tasks 4–7): rebase `claude/ask-at-centre` on `main` once the desk-names pull request is merged, then build it. The owner approved the design on 2026-12-26.
-2. **Church test again** (owner, at church): the fixes above, plus what wasn't reached last time:
+1. **Church test again** (owner, at church): the new page on a phone at the desk (Ask, both panels, Levels on Status, the Menu button), the fixes above, plus what wasn't reached last time:
    - moving a fader and pressing a mute on each desk shows on the page within a few seconds (the monitor desk is on Wi-Fi);
    - the bridge reports SuperRack as running when it's open (it looks for a process named "SuperRack Performer");
    - the Waves button in Settings points at the right Stream Deck button, and whether that button opens SuperRack itself.
-3. Waves from Ask, including opening SuperRack if it isn't running (`docs/roadmap.md`, feature 1). One pull request.
-4. Then the roadmap's order, each needing its decision first: linking channels, scenes with routing, processing, Ask at the centre with flows.
+2. Waves from Ask, including opening SuperRack if it isn't running (`docs/roadmap.md`, feature 1). One pull request.
+3. Then the roadmap's order, each needing its decision first: linking channels, scenes with routing, processing, Ask at the centre with flows.
 
 Also at church: set up the weekly summary email (`docs/church-setup.md`, Weekly summary email) and check the test email arrives. It has only been tested against a fake mail server.
 
@@ -51,7 +50,8 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
-| 2026-12-26 | Ask uses the desk's channel names (AI setup lookup and the simple reader); design and plan for Ask as a conversation with four sections | this PR |
+| 2026-12-26 | The page is four sections (Ask, Status, History, Settings): Ask is a conversation with plans inside replies, Start up and Something wrong? fold above it, Levels is on Status | this PR |
+| 2026-12-26 | Ask uses the desk's channel names (AI setup lookup and the simple reader); design and plan for Ask as a conversation with four sections | shawn-kg/church-audio-bridge#7 |
 | 2026-12-21 | Church test fixes: Gemini thought signatures, current default models and self-healing model choice, several renames and "what's in X's mix" in the simple reader, read-back retries, desk names on Levels, Companion errors and Test button | shawn-kg/church-audio-bridge#6 |
 | 2026-12-19 | The installer keeps settings and history in `~/Library/Application Support/church-audio-bridge`, outside the app folder; install and update with git. CI installs, updates and uninstalls on macOS | shawn-kg/church-audio-bridge#5 |
 | 2026-12-19 | `docs/` is now the master copy of the roadmap, design and church setup guide; the Claude Docs are no longer updated. The design doc lists what changed since it was written | shawn-kg/church-audio-bridge#4 |
@@ -64,6 +64,8 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 ## Things learned
 
+- Chrome keeps layout boxes for the content of a folded `<details>`, so the taste check now asks the browser (`checkVisibility()`) whether something is drawn. The taste check runs with `NODE_PATH=$(npm root -g)` once Playwright 1.63.0 is installed globally (`npx playwright@1.63.0 install chromium`; `--with-deps` needs sudo and wasn't needed in WSL).
+- The plan, result and "Recently applied" cards on the page are single shared elements that move to where they're needed (`renderPlan`). In the conversation a moved-on result leaves a copy behind; clearing the conversation first puts the cards back (`parkCards`).
 - The simulator's (and an unnamed X32's) default channel name is "Ch 13"; the bridge treats blank and "Ch NN" names as no name. The simple reader only knows FOH's names; a name that exists only on the monitor desk reaches the AI (as `mon_name`) but not the reader.
 - Companion's HTTP API (Settings → Protocols, on by default) answers on the same port as its web page. 200 "ok" = pressed, **204 "No control" = nothing at that location**, 403 = the API is off. Its `/style` route is a POST that changes the button, so it can't be used to check one; the Test button reads a custom variable instead. The HTTPS server is separate and not needed.
 - Gemini thinking models return `thoughtSignature` on function-call parts and refuse the next turn without it. AI model names get retired every few months (Groq's `llama-3.3-70b-versatile` on 2026-08-16).

@@ -19,6 +19,7 @@ The sections below are the original design. Where they disagree with this table,
 | Modules live in `bridge/` | They live in `src/`, `web/` and `sim/` |
 | A private repository with releases | A public repository, cloned and updated with git |
 | The weekly summary is written by Claude | A plain list of changes, with no AI, emailed to the team |
+| A chat page with a History tab | Four sections in a side menu: Ask (a conversation, with Start up and Something wrong? as folding panels), Status (with Levels), History, Settings (2026-12-26) |
 
 ## Summary
 

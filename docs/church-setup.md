@@ -30,7 +30,7 @@ The bridge needs Node.js 20 or newer and starts itself whenever the Mac mini use
    2. `./scripts/install-macos.sh`
    3. It should say “The audio bridge is installed and running.” If it says “permission denied”, type `bash scripts/install-macos.sh` instead. If macOS asks whether node may accept incoming network connections, choose **Allow** (the iPad needs it).
 4. **Make it start after a power cut.** The bridge starts when the user logs in, so the Mac mini must log in by itself: **System Settings → Users & Groups → Automatically log in as** this user. (If FileVault is on, macOS won’t offer this; then someone must log in after a restart.)
-5. **Open the page.** In Safari on the Mac mini: http://localhost:8787. The Settings tab opens first; section 3 continues there.
+5. **Open the page.** In Safari on the Mac mini: http://localhost:8787. The Settings page opens first; section 3 continues there. (Later the page opens on Ask; the menu at the side, or the Menu button on a phone, has Status, History and Settings.)
 6. **Find the Mac mini’s address** for other devices: **System Settings → Network → Ethernet** (or the Wi-Fi the iPad uses) → IP address. The iPad then opens http://that-address:8787. Bookmark it on the iPad’s home screen.
 
 Everything the bridge keeps (settings, keys, history, undo records, and its log, `bridge.log`) is in its data folder, `~/Library/Application Support/church-audio-bridge`. It is separate from the app, so updating can’t lose it. To open it: in Finder, **Go → Go to Folder** and paste that path. Back it up somewhere private: it holds the AI keys and the Gmail app password.
@@ -39,20 +39,20 @@ Everything the bridge keeps (settings, keys, history, undo records, and its log,
 
 ## Connect the two X32s and set the team PIN
 
-Both consoles should show green on the Status tab within a minute. The Mac mini reaches the FOH X32 over Ethernet and the monitor X32 over the VoxNet 2.4 GHz Wi-Fi, at the same time.
+Both consoles should show green at the top of the page within a minute. The Mac mini reaches the FOH X32 over Ethernet and the monitor X32 over the VoxNet 2.4 GHz Wi-Fi, at the same time.
 
 1. **Check the two networks don’t overlap.** The FOH address and the monitor address must be in different ranges (for example 192.168.1.x and 192.168.0.x). If both start with the same three numbers, the Mac mini can’t reach both: change one desk’s address in **Setup → Network** first, and update Companion and any iPad apps that use it.
 2. **Join both.** Ethernet cable to the FOH network; Wi-Fi joined to VoxNet 2.4 GHz. Check Companion still sees both desks.
-3. **Settings tab → Find consoles.** It lists the X32s that answer. Pick which is **FOH** and which is the **monitor** X32. If one doesn’t show, type its address (from the desk’s Setup → Network) in the box.
+3. **Settings → Find consoles.** It lists the X32s that answer. Pick which is **FOH** and which is the **monitor** X32. If one doesn’t show, type its address (from the desk’s Setup → Network) in the box.
 4. **Set the team PIN** (4 to 8 digits) and **Save**. The PIN is entered once per browser and unlocks it for 5 hours; **Lock now** at the top ends that early. Changing the PIN later locks every other browser.
-5. **Status tab:** both consoles show **Connected**, the firmware (4.06 or similar) and “N of N settings mirrored” with the two numbers equal. On the Wi-Fi side the count can take a little longer to fill.
-6. Unplug the monitor X32’s Wi-Fi for 15 seconds (or turn off the Mac mini’s Wi-Fi): the monitor X32 should go red, then green again when it’s back, and the History tab should list anything changed in between.
+5. **Status:** both consoles show **Connected**, the firmware (4.06 or similar) and “N of N settings mirrored” with the two numbers equal. On the Wi-Fi side the count can take a little longer to fill.
+6. Unplug the monitor X32’s Wi-Fi for 15 seconds (or turn off the Mac mini’s Wi-Fi): the monitor X32 should go red, then green again when it’s back, and History should list anything changed in between.
 
 Tell the team the PIN in person. Whoever has it can apply every kind of change the bridge offers, including main L/R, DCAs and scene recalls.
 
 ## Companion buttons
 
-The Start up tab can press four Stream Deck buttons through Companion. It’s optional: without it, the page tells people to press them on the Stream Deck.
+Start up (the folding panel on Ask) can press four Stream Deck buttons through Companion. It’s optional: without it, the page tells people to press them on the Stream Deck.
 
 1. In Companion’s web page, open **Settings → Protocols** and check **HTTP API** is on (it is by default). Note Companion’s address: the plain `http://` one its launcher window shows, usually http://127.0.0.1:8000 on the Mac mini. **Don’t turn on Companion’s HTTPS web server or make a certificate**: the bridge doesn’t use it.
 2. In Companion’s **Buttons** view, click each of these and note its location as page/row/column (for example `1/0/2`; rows and columns count from 0):
@@ -65,13 +65,13 @@ The Start up tab can press four Stream Deck buttons through Companion. It’s op
 | Waves |  |  |
 
 3. On the bridge’s **Settings → Companion**, enter the address and the four locations, **Save**, then press **Test Companion** (it presses nothing). It should say Companion answered and its HTTP API is on.
-4. Outside a service, on the Start up tab, press each one once and watch the Stream Deck light up as if it were pressed by hand. Load Sunday Scene really loads the scene, so do it when that’s fine.
+4. Outside a service, under Start up on Ask, press each one once and watch the Stream Deck light up as if it were pressed by hand. Load Sunday Scene really loads the scene, so do it when that’s fine.
 
 If a press fails, the bridge says why: Companion couldn’t be reached (check the address and that Companion is running), its HTTP API is off (Settings → Protocols), or there is **no button at that location** (check page/row/column in Companion’s Buttons view; rows and columns count from 0). Nothing on the consoles changes when a press fails.
 
 ## AI accounts and keys
 
-The Ask tab uses Google Gemini first and Groq as the backup, both free, with no card. About 10 minutes. The same steps are on the bridge’s Settings page under **How to set this up**. Use the church’s shared Google account, so the keys don’t belong to one volunteer.
+Ask uses Google Gemini first and Groq as the backup, both free, with no card. About 10 minutes. The same steps are on the bridge’s Settings page under **How to set this up**. Use the church’s shared Google account, so the keys don’t belong to one volunteer.
 
 **Google Gemini (main)**
 
@@ -90,10 +90,10 @@ The Ask tab uses Google Gemini first and Groq as the backup, both free, with no 
 
 **On the bridge**
 
-1. **Settings → AI for the Ask tab.** Unlock with the team PIN if asked.
+1. **Settings → AI for Ask.** Unlock with the team PIN if asked.
 2. Paste each key in its box. **Main** = Google Gemini, **Backup** = Groq. Leave the model boxes blank. **Save**.
 3. Press **Test** on each: both should say they answered, with a time.
-4. On the Ask tab, try “What’s in Red’s mix?”: the answer should say it came from Gemini and name real channels.
+4. In Ask, try “What’s in Red’s mix?”: the answer should say it came from Gemini and name real channels.
 5. Turn off the Mac mini’s internet for a minute and ask again: the simple reader should answer, with a note that the AI couldn’t be reached.
 
 The keys are saved on the Mac mini only (in `config.json` in the data folder, readable only by its user) and never shown on the page again. Note in the church’s records which account the keys belong to, not the keys. If a key leaks, delete it on the provider’s site and paste a new one. Only the question and console facts (names, levels, mutes, routing) are sent to the AI, never PINs; on Gemini’s free tier Google may use them to improve its products.
@@ -120,16 +120,16 @@ Everything the bridge knows about the X32’s messages comes from an unofficial 
 
 **Reading (nothing changes)**
 
-- [ ] Faders: move three channel faders and one bus master on each desk. The Levels tab shows the same dB within 0.5 dB, within a couple of seconds.
-- [ ] Names and colours: the Levels tab and Status show the desks’ channel names. Pick two channels and compare the scribble-strip colour on the desk with what the bridge describes.
+- [ ] Faders: move three channel faders and one bus master on each desk. Levels (on Status) shows the same dB within 0.5 dB, within a couple of seconds.
+- [ ] Names and colours: Levels and the channel list on Status show the desks’ channel names. Pick two channels and compare the scribble-strip colour on the desk with what the bridge describes.
 - [ ] Preamps: for channels 8, 12 and 23 on FOH, the gain and 48V the bridge shows match the desk’s preamp screen (the `/-ha` preamp index and gain scale).
-- [ ] Meters: talk into the pastor’s mic (ch 8). Its meter on the Troubleshoot tab moves with the desk’s; a silent channel reads silent. Check one bus and main L/R too.
+- [ ] Meters: talk into the pastor’s mic (ch 8). Its meter under Something wrong? on Ask moves with the desk’s; a silent channel reads silent. Check one bus and main L/R too.
 - [ ] Gate: on a channel with the gate on, the threshold the bridge reports matches the desk.
 - [ ] Patch: on Troubleshoot → Follow one channel, follow FOH ch 17 to main and monitor ch 17 to Red’s in-ear (bus 5). The input, the AES50 A slot and the user in it names match the desks’ Routing screens. Confirm both consoles use **AES50 A** for the link.
 - [ ] Send taps: on the monitor X32, a send’s pre/post setting as the bridge reports it matches the desk (bus send screen).
 - [ ] Outputs: the output patch the bridge reports for the wedges (FOH outputs 1–4 play AES50 A 9–12) matches Routing → Out 1–16.
 - [ ] P16 tap point: on the monitor X32’s Routing → P16 output, note the tap point actually set. The bridge assumes **pre-fader, after the mute**; write down if it’s different.
-- [ ] Scenes: the Start up tab’s Scenes card lists the same scene numbers and names as each desk’s Scenes screen, with the selected one marked.
+- [ ] Scenes: the Scenes card under Start up lists the same scene numbers and names as each desk’s Scenes screen, with the selected one marked.
 
 **Changing (outside a service, each one undone)**
 
@@ -138,8 +138,8 @@ Everything the bridge knows about the X32’s messages comes from an unofficial 
 - [ ] A name and a colour: Ask “rename channel 30 to Test” and “make channel 30 red”. The desk shows both; Undo both.
 - [ ] Save a scene into an empty slot: Scenes card → Save as “Bridge test” → first empty slot. The desk’s scene list shows it. Delete it at the desk afterwards.
 - [ ] Save over that test scene: the plan backs it up to the highest empty slot first. Both appear on the desk; Undo copies the backup back. Delete both at the desk.
-- [ ] Recall: with the desk’s current settings saved, recall a known scene from the Scenes card (the tick box appears). The desk loads it; the History tab lists the changes as “scene N recalled by the bridge”; Undo puts back mutes, faders, sends, names and colours. Then reload your scene at the desk.
-- [ ] The tick: on the Start up tab, press Turn on for today beside the lock line, check a change refuses to apply without the tick, then Turn off for today.
+- [ ] Recall: with the desk’s current settings saved, recall a known scene from the Scenes card (the tick box appears). The desk loads it; History lists the changes as “scene N recalled by the bridge”; Undo puts back mutes, faders, sends, names and colours. Then reload your scene at the desk.
+- [ ] The tick: under Start up, press Turn on for today beside the lock line, check a change refuses to apply without the tick, then Turn off for today.
 
 If every box is ticked, the bridge is ready for a Sunday. If any reading is off, don’t apply changes from the bridge until it’s fixed.
 
