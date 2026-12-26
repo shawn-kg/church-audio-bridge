@@ -40,10 +40,11 @@ The button opens Ask with that section already chosen. You describe the flow in 
 
 Flows can be renamed, changed or retired the same way, by asking.
 
+**Decided 2026-12-26 (owner), the first step:** the page has four sections in a side menu: **Ask, Status, History, Settings**. Ask is a conversation (plans show inside replies, with PIN and Apply). Start up and Troubleshoot keep their controls as two folding panels on the Ask page ("Start up", "Something wrong?"), and plans built there appear in the conversation. Levels moves onto Status and keeps its hands-on faders. Ask uses the desk's channel names; the stage list only says what each input is. Design: `docs/superpowers/specs/2026-12-26-ask-at-centre-design.md`.
+
 Open questions:
 
 - When should Ask recommend a flow: after a request repeats a set number of times, after any multi-step plan, or only when asked?
-- Do the Levels faders stay as a hands-on section, or become a flow (“set up the mixes”)?
 - Does Ask stay usable without an AI key, using the simple reader plus flows?
 
 ## 1. Turn on Waves from Ask
