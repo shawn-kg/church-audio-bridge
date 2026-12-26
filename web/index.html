@@ -8,198 +8,202 @@
 </head>
 <body>
 <header class="top">
-  <div>
+  <div class="brand">
+    <button id="menu-btn" class="btn menu-btn" type="button" aria-expanded="false" aria-controls="menu">Menu</button>
     <h1>Audio bridge</h1>
-    <p class="sub">Live view of both X32s. Changes only happen from Start up, Levels, Troubleshoot fixes and Ask, after you check the plan. The team PIN unlocks this browser for 5 hours.</p>
-    <div id="unlock-bar" class="unlock-bar" role="status">
-      <span id="unlock-text">Locked</span>
-      <button id="unlock-btn" class="btn" type="button">Unlock</button>
-      <button id="signout-btn" class="btn" type="button" hidden>Lock now</button>
-    </div>
   </div>
-  <nav class="tabs" aria-label="Sections">
-    <button data-tab="status" class="tab on" aria-pressed="true">Status</button>
-    <button data-tab="startup" class="tab" aria-pressed="false">Start up</button>
-    <button data-tab="levels" class="tab" aria-pressed="false">Levels</button>
-    <button data-tab="troubleshoot" class="tab" aria-pressed="false">Troubleshoot</button>
-    <button data-tab="ask" class="tab" aria-pressed="false">Ask</button>
-    <button data-tab="history" class="tab" aria-pressed="false">History</button>
-    <button data-tab="setup" class="tab" aria-pressed="false">Settings</button>
-  </nav>
+  <p id="status-line" class="status-line" role="status" aria-label="Consoles"></p>
+  <div id="unlock-bar" class="unlock-bar" role="status">
+    <span id="unlock-text">Locked</span>
+    <button id="unlock-btn" class="btn" type="button">Unlock</button>
+    <button id="signout-btn" class="btn" type="button" hidden>Lock now</button>
+  </div>
 </header>
 
-<section id="consoles" class="consoles" aria-label="Consoles"></section>
-  <div id="alerts" class="alerts" role="status" hidden>
-    <div><b>Heads up:</b> <span id="alerts-text"></span></div>
-    <button id="alerts-open" class="btn" type="button">Check in Troubleshoot</button>
-  </div>
+<div class="layout">
+<nav id="menu" class="tabs menu" aria-label="Sections">
+  <button data-tab="ask" class="tab on" aria-pressed="true">Ask</button>
+  <button data-tab="status" class="tab" aria-pressed="false">Status</button>
+  <button data-tab="history" class="tab" aria-pressed="false">History</button>
+  <button data-tab="setup" class="tab" aria-pressed="false">Settings</button>
+</nav>
+<div class="content">
+<div id="alerts" class="alerts" role="status" hidden>
+  <div><b>Heads up:</b> <span id="alerts-text"></span></div>
+  <button id="alerts-open" class="btn" type="button">Check it</button>
+</div>
 
 <main>
-  <section id="tab-status" class="panel-tab">
-    <div class="pick" role="group" aria-label="Console">
-      <button data-console="foh" class="seg on" aria-pressed="true">FOH X32</button>
-      <button data-console="mon" class="seg" aria-pressed="false">Monitor X32</button>
-    </div>
-    <div class="table-wrap">
-      <table class="channels" aria-label="Channels">
-        <thead><tr><th>Ch</th><th>Name</th><th>Mute</th><th class="db">Fader</th><th class="db foh-only">Gain</th><th class="foh-only">48V</th></tr></thead>
-        <tbody id="channel-rows"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section id="tab-startup" class="panel-tab" hidden>
-    <div class="lock-row"><p id="lock" class="lock"></p><button id="lock-toggle" class="btn" type="button" hidden></button></div>
-    <div class="card">
-      <h2>1. Load the starting point</h2>
-      <p class="note">Start from the Sunday scene and the ears for the set. These press the same Stream Deck buttons through Companion; if a button isn't set up in Settings, press it on the Stream Deck instead.</p>
-      <div id="start-buttons" class="problems"></div>
-      <p id="start-msg" class="msg" role="status"></p>
-    </div>
-    <div class="card" id="scenes-card">
-      <h2>Scenes</h2>
-      <p class="note">Recall a scene, or save a console as it is now. Recalling replaces most of that console's settings, so it always asks for the tick; Undo only puts back mutes, faders, sends, names and colours. Saving over a scene backs it up to an empty slot first. Scenes are never deleted from here.</p>
-      <div class="pick" role="group" aria-label="Console">
-        <button data-scene-console="foh" class="seg on" aria-pressed="true">FOH X32</button>
-        <button data-scene-console="mon" class="seg" aria-pressed="false">Monitor X32</button>
-      </div>
-      <ul id="scene-list" class="scene-list"></ul>
-      <form id="scene-save" class="form scene-save">
-        <label>Save as <input name="name" maxlength="24" required placeholder="Scene name"></label>
-        <label>Into slot <select name="slot"></select></label>
-        <label>Note <input name="note" maxlength="48" placeholder="Optional"></label>
-        <button class="btn" type="submit">Build the plan</button>
-      </form>
-      <p id="scene-msg" class="msg" role="status"></p>
-    </div>
-    <div class="card">
-      <h2>2. What are you starting up?</h2>
-      <div class="pick" role="group" aria-label="Service">
-        <button data-service="English" class="seg on" aria-pressed="true">English</button>
-        <button data-service="Malayalam" class="seg" aria-pressed="false">Malayalam</button>
-      </div>
-      <div id="groups" class="groups"></div>
-      <label class="waves-pick"><input type="checkbox" id="waves"> Use Waves (SuperRack)</label>
-      <div class="row-btns">
-        <button id="select-all" class="btn" type="button">Select all</button>
-        <button id="select-none" class="btn" type="button">Clear</button>
-        <button id="build" class="btn primary" type="button">Build the plan</button>
-      </div>
-    </div>
-    <div id="waves-card" class="card" hidden>
-      <h2>Waves: Mac mini checks</h2>
-      <ol id="mac-checks" class="steps"></ol>
-      <div class="row-btns">
-        <button id="mac-refresh" class="btn" type="button">Check again</button>
-        <button id="waves-on" class="btn" type="button">Turn on Waves</button>
-      </div>
-      <p class="note">After Waves is on, channels 8–16 come back from SuperRack. Signal on them shows audio is making the round trip.</p>
-      <ul id="waves-meters" class="meters"></ul>
-    </div>
-    <div id="plan-card" class="card" hidden>
-      <h2 id="plan-title">The plan</h2>
-      <p class="note">Nothing has changed yet. Check the list, then apply it.</p>
-      <div id="plan-list"></div>
-      <div id="plan-refused"></div>
-      <form id="apply-form" class="form">
-        <label id="confirm-row" class="waves-pick" hidden><input type="checkbox" name="confirmLive"> <span id="confirm-text">The service is on: I've checked these changes with whoever is at the desk</span></label>
-        <button class="btn primary" type="submit">Apply these changes</button>
-        <p id="apply-msg" class="msg" role="status"></p>
-      </form>
-    </div>
-    <div id="result-card" class="card" hidden>
-      <h2>Applied</h2>
-      <p id="result-summary" class="verdict"></p>
-      <ol id="result-list" class="steps"></ol>
-    </div>
-    <div class="plan-anchor" hidden></div>
-    <div id="applied-card" class="card">
-      <h2>Recently applied</h2>
-      <p class="note">Undo puts back the earlier values, but leaves alone anything changed again since.</p>
-      <ol id="applied" class="changes"></ol>
-    </div>
-  </section>
-
-  <section id="tab-levels" class="panel-tab" hidden>
-    <p id="levels-lock" class="lock"></p>
-    <div class="card">
-      <h2>Levels</h2>
-      <p class="note">Set up any channel or mix on either board: levels, mutes and send on/off. For setting up and fixes between songs, not live mixing: changes wait here until you review and apply them. Faders stop at +5 dB (Main L/R at 0 dB), and a level can't go up more than 10 dB at once. Gain, 48V, routing and EQ stay on the desk.</p>
-      <label class="mix-pick">Mix <select id="mix"></select></label>
-      <p id="levels-msg" class="msg" role="status"></p>
-      <div id="strips" class="strips"></div>
-    </div>
-    <div id="levels-bar" class="pending-bar" hidden>
-      <span id="levels-count"></span>
-      <button id="levels-reset" class="btn" type="button">Reset</button>
-      <button id="levels-review" class="btn primary" type="button">Review</button>
-    </div>
-    <div class="plan-anchor" hidden></div>
-  </section>
-
-  <section id="tab-troubleshoot" class="panel-tab" hidden>
-    <div class="card">
-      <h2>What's wrong?</h2>
-      <p class="note">Pick a problem. The bridge checks both consoles and the input meters, in signal order, and lists what you need to check by hand. When the cause is a setting on a console, it offers the fix; nothing changes until you review and apply it.</p>
-      <div id="problems" class="problems"></div>
-      <div id="ask" class="ask" hidden></div>
-    </div>
-    <div id="ts-fix" class="card fix-card" hidden>
-      <h2>Fix it</h2>
-      <div id="ts-fix-console">
-        <p class="note">The bridge can make these changes on the console:</p>
-        <ul id="ts-fixes" class="fix-list"></ul>
-        <button id="ts-review" class="btn primary">Review the fix</button>
-      </div>
-      <div id="ts-fix-hand">
-        <p class="note">Do these yourself:</p>
-        <ul id="ts-hand" class="fix-list hand"></ul>
-      </div>
-      <p id="ts-fix-msg" class="msg" role="status"></p>
-    </div>
-    <div class="plan-anchor" hidden></div>
-    <div id="result" class="card" hidden>
-      <h2 id="result-title"></h2>
-      <p id="verdict" class="verdict"></p>
-      <ol id="steps" class="steps"></ol>
-      <p class="note">Rechecks every 2 seconds while this tab is open.</p>
-    </div>
-  </section>
-
-  <section id="tab-ask" class="panel-tab" hidden>
-    <div class="card">
-      <h2>Ask</h2>
-      <p class="note">Ask a question or say what you want in plain words. The bridge looks at both consoles and answers, or makes a plan to review. Nothing changes until you review the plan and press Apply. It can change faders, mutes and sends; EQ, gain, 48V and routing stay on the desk.</p>
-      <p id="ask-who" class="note"></p>
-      <form id="ask-form" class="form ask-form">
-        <label for="ask-text" class="sr">What do you want?</label>
-        <textarea id="ask-text" name="text" rows="2" maxlength="500" placeholder="In Red's ears: more keys, less bass" required></textarea>
-        <div class="ask-row">
-          <button class="btn primary" type="submit">Ask</button>
-          <button id="ask-new" class="btn" type="button" hidden>New question</button>
+  <section id="tab-ask" class="panel-tab">
+    <details id="panel-startup" class="panel">
+      <summary>Start up</summary>
+      <div id="tab-startup">
+        <div class="lock-row"><p id="lock" class="lock"></p><button id="lock-toggle" class="btn" type="button" hidden></button></div>
+        <div class="card">
+          <h2>1. Load the starting point</h2>
+          <p class="note">Start from the Sunday scene and the ears for the set. These press the same Stream Deck buttons through Companion; if a button isn't set up in Settings, press it on the Stream Deck instead.</p>
+          <div id="start-buttons" class="problems"></div>
+          <p id="start-msg" class="msg" role="status"></p>
         </div>
-      </form>
-      <div class="examples" aria-label="Examples">
-        <span class="note">Try:</span>
-        <button type="button" class="chip">Mute channel 8</button>
-        <button type="button" class="chip">In Red's ears: more keys, less bass</button>
-        <button type="button" class="chip">Joji's in-ear up 2</button>
-        <button type="button" class="chip">Left wedge: take out the click</button>
-        <button type="button" class="chip">Spotify off</button>
-        <button type="button" class="chip">Blue can't hear herself</button>
-        <button type="button" class="chip">Joji can't hear the keys</button>
-        <button type="button" class="chip">What's in Yellow's mix?</button>
-        <button type="button" class="chip">Is anything muted that shouldn't be?</button>
+        <div class="card" id="scenes-card">
+          <h2>Scenes</h2>
+          <p class="note">Recall a scene, or save a console as it is now. Recalling replaces most of that console's settings, so it always asks for the tick; Undo only puts back mutes, faders, sends, names and colours. Saving over a scene backs it up to an empty slot first. Scenes are never deleted from here.</p>
+          <div class="pick" role="group" aria-label="Console">
+            <button data-scene-console="foh" class="seg on" aria-pressed="true">FOH X32</button>
+            <button data-scene-console="mon" class="seg" aria-pressed="false">Monitor X32</button>
+          </div>
+          <ul id="scene-list" class="scene-list"></ul>
+          <form id="scene-save" class="form scene-save">
+            <label>Save as <input name="name" maxlength="24" required placeholder="Scene name"></label>
+            <label>Into slot <select name="slot"></select></label>
+            <label>Note <input name="note" maxlength="48" placeholder="Optional"></label>
+            <button class="btn" type="submit">Build the plan</button>
+          </form>
+          <p id="scene-msg" class="msg" role="status"></p>
+        </div>
+        <div class="card">
+          <h2>2. What are you starting up?</h2>
+          <div class="pick" role="group" aria-label="Service">
+            <button data-service="English" class="seg on" aria-pressed="true">English</button>
+            <button data-service="Malayalam" class="seg" aria-pressed="false">Malayalam</button>
+          </div>
+          <div id="groups" class="groups"></div>
+          <label class="waves-pick"><input type="checkbox" id="waves"> Use Waves (SuperRack)</label>
+          <div class="row-btns">
+            <button id="select-all" class="btn" type="button">Select all</button>
+            <button id="select-none" class="btn" type="button">Clear</button>
+            <button id="build" class="btn primary" type="button">Build the plan</button>
+          </div>
+        </div>
+        <div id="waves-card" class="card" hidden>
+          <h2>Waves: Mac mini checks</h2>
+          <ol id="mac-checks" class="steps"></ol>
+          <div class="row-btns">
+            <button id="mac-refresh" class="btn" type="button">Check again</button>
+            <button id="waves-on" class="btn" type="button">Turn on Waves</button>
+          </div>
+          <p class="note">After Waves is on, channels 8–16 come back from SuperRack. Signal on them shows audio is making the round trip.</p>
+          <ul id="waves-meters" class="meters"></ul>
+        </div>
+        <div id="plan-card" class="card" hidden>
+          <h2 id="plan-title">The plan</h2>
+          <p class="note">Nothing has changed yet. Check the list, then apply it.</p>
+          <div id="plan-list"></div>
+          <div id="plan-refused"></div>
+          <form id="apply-form" class="form">
+            <label id="confirm-row" class="waves-pick" hidden><input type="checkbox" name="confirmLive"> <span id="confirm-text">The service is on: I've checked these changes with whoever is at the desk</span></label>
+            <button class="btn primary" type="submit">Apply these changes</button>
+            <p id="apply-msg" class="msg" role="status"></p>
+          </form>
+        </div>
+        <div id="result-card" class="card" hidden>
+          <h2>Applied</h2>
+          <p id="result-summary" class="verdict"></p>
+          <ol id="result-list" class="steps"></ol>
+          <div class="row-btns"><button id="result-undo" class="btn" type="button" hidden>Undo</button></div>
+        </div>
+        <div class="plan-anchor" hidden></div>
+        <div id="applied-card" class="card">
+          <h2>Recently applied</h2>
+          <p class="note">Undo puts back the earlier values, but leaves alone anything changed again since.</p>
+          <ol id="applied" class="changes"></ol>
+        </div>
       </div>
-      <p id="ask-msg" class="msg" role="status"></p>
+    </details>
+    <details id="panel-trouble" class="panel">
+      <summary>Something wrong?</summary>
+      <div id="tab-troubleshoot">
+        <div class="card">
+          <h2>What's wrong?</h2>
+          <p class="note">Pick a problem. The bridge checks both consoles and the input meters, in signal order, and lists what you need to check by hand. When the cause is a setting on a console, it offers the fix; nothing changes until you review and apply it.</p>
+          <div id="problems" class="problems"></div>
+          <div id="ask" class="ask" hidden></div>
+        </div>
+        <div id="ts-fix" class="card fix-card" hidden>
+          <h2>Fix it</h2>
+          <div id="ts-fix-console">
+            <p class="note">The bridge can make these changes on the console:</p>
+            <ul id="ts-fixes" class="fix-list"></ul>
+            <button id="ts-review" class="btn primary">Review the fix</button>
+          </div>
+          <div id="ts-fix-hand">
+            <p class="note">Do these yourself:</p>
+            <ul id="ts-hand" class="fix-list hand"></ul>
+          </div>
+          <p id="ts-fix-msg" class="msg" role="status"></p>
+        </div>
+        <div class="plan-anchor" hidden></div>
+        <div id="result" class="card" hidden>
+          <h2 id="result-title"></h2>
+          <p id="verdict" class="verdict"></p>
+          <ol id="steps" class="steps"></ol>
+          <p class="note">Rechecks every 2 seconds while this is open.</p>
+        </div>
+      </div>
+    </details>
+    <div id="ask-main" class="card ask-main">
+      <div class="card-head">
+        <h2>Ask</h2>
+        <button id="ask-new" class="btn" type="button" hidden>New conversation</button>
+      </div>
+      <div id="ask-empty" class="ask-empty">
+        <p class="note">Say what you need in plain words: a question about the desks, or a change. The bridge looks at both consoles and answers, or makes a plan. Nothing changes until you check the plan and apply it with the team PIN. EQ, gain, 48V and routing stay on the desk.</p>
+        <p id="ask-who" class="note"></p>
+        <div class="examples" aria-label="Examples">
+          <span class="note">Try:</span>
+          <button type="button" class="chip">Mute channel 8</button>
+          <button type="button" class="chip">In Red's ears: more keys, less bass</button>
+          <button type="button" class="chip">Joji's in-ear up 2</button>
+          <button type="button" class="chip">Left wedge: take out the click</button>
+          <button type="button" class="chip">Spotify off</button>
+          <button type="button" class="chip">Blue can't hear herself</button>
+          <button type="button" class="chip">Joji can't hear the keys</button>
+          <button type="button" class="chip">What's in Yellow's mix?</button>
+          <button type="button" class="chip">Is anything muted that shouldn't be?</button>
+        </div>
+      </div>
       <div id="ask-thread" class="ask-thread" aria-live="polite"></div>
-      <div id="ask-reply" class="ask-reply" hidden>
-        <div id="ask-got" hidden><h3>Understood</h3><ul id="ask-understood"></ul></div>
-        <div id="ask-missed" hidden><h3>Not understood</h3><ul id="ask-not"></ul></div>
-        <div id="ask-same" hidden><h3>Already so</h3><ul id="ask-already"></ul></div>
-      </div>
+      <form id="ask-form" class="ask-form">
+        <label for="ask-text" class="sr">What do you need?</label>
+        <textarea id="ask-text" name="text" rows="2" maxlength="500" placeholder="In Red's ears: more keys, less bass" required></textarea>
+        <button class="btn primary" type="submit">Send</button>
+      </form>
     </div>
-    <div class="plan-anchor" hidden></div>
+  </section>
+
+  <section id="tab-status" class="panel-tab" hidden>
+    <section id="consoles" class="consoles" aria-label="Consoles"></section>
+    <details id="panel-channels" class="panel">
+      <summary>Every channel: mute, fader, gain and 48V</summary>
+      <div>
+        <div class="pick" role="group" aria-label="Console">
+          <button data-console="foh" class="seg on" aria-pressed="true">FOH X32</button>
+          <button data-console="mon" class="seg" aria-pressed="false">Monitor X32</button>
+        </div>
+        <div class="table-wrap">
+          <table class="channels" aria-label="Channels">
+            <thead><tr><th>Ch</th><th>Name</th><th>Mute</th><th class="db">Fader</th><th class="db foh-only">Gain</th><th class="foh-only">48V</th></tr></thead>
+            <tbody id="channel-rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+    <div id="tab-levels" class="levels">
+      <p id="levels-lock" class="lock"></p>
+      <div class="card">
+        <h2>Levels</h2>
+        <p class="note">Set up any channel or mix on either board: levels, mutes and send on/off. For setting up and fixes between songs, not live mixing: changes wait here until you review and apply them. Faders stop at +5 dB (Main L/R at 0 dB), and a level can't go up more than 10 dB at once. Gain, 48V, routing and EQ stay on the desk.</p>
+        <label class="mix-pick">Mix <select id="mix"></select></label>
+        <p id="levels-msg" class="msg" role="status"></p>
+        <div id="strips" class="strips"></div>
+      </div>
+      <div id="levels-bar" class="pending-bar" hidden>
+        <span id="levels-count"></span>
+        <button id="levels-reset" class="btn" type="button">Reset</button>
+        <button id="levels-review" class="btn primary" type="button">Review</button>
+      </div>
+      <div class="plan-anchor" hidden></div>
+    </div>
   </section>
 
   <section id="tab-history" class="panel-tab" hidden>
@@ -282,15 +286,15 @@
           <p class="note" id="email-test-msg" role="status">Save first, then send a test to the addresses above.</p>
           <button id="email-test" class="btn" type="button">Send a test email</button>
         </div>
-        <h3>AI for the Ask tab</h3>
-        <p class="note">A free hosted AI reads questions on the Ask tab and looks at the consoles through the bridge's tools. The backup is tried when the main one is down or over its free limit; when neither answers, the simple reader does. Only the question and console facts (names, levels, mutes, routing) are sent, never PINs. It can only propose plans: a person still applies every change.</p>
+        <h3>AI for Ask</h3>
+        <p class="note">A free hosted AI reads questions typed in Ask and looks at the consoles through the bridge's tools. The backup is tried when the main one is down or over its free limit; when neither answers, the simple reader does. Only the question and console facts (names, levels, mutes, routing) are sent, never PINs. It can only propose plans: a person still applies every change.</p>
         <details class="howto">
           <summary>How to set this up (about 10 minutes, no card needed)</summary>
           <ol>
             <li>Use the church's shared Google account, so the keys don't belong to one volunteer.</li>
             <li>Get a <b>Google Gemini</b> key and a <b>Groq</b> key: the steps are under each one below.</li>
             <li>Unlock this page with the team PIN, paste each key in its box, set <b>Main</b> to Google Gemini and <b>Backup</b> to Groq, and press <b>Save</b>.</li>
-            <li>Press <b>Test</b> on each. Both should say they answered. Then try the Ask tab: "What's in Red's mix?"</li>
+            <li>Press <b>Test</b> on each. Both should say they answered. Then try Ask: "What's in Red's mix?"</li>
             <li>Write down where the keys came from (which account) in the church's notes, but not the keys themselves. If a key is ever shared or lost, delete it on the provider's site and paste a new one here.</li>
           </ol>
           <p class="note">Both are free with daily limits far above a Sunday's use. Don't turn on billing on either site: then nothing can ever be charged, and a request over the limit is simply refused (the backup or the simple reader answers instead).</p>
@@ -305,6 +309,8 @@
     </div>
   </section>
 </main>
+</div>
+</div>
 <script src="app.js"></script>
 <dialog id="pin-dialog" class="pin-dialog" aria-labelledby="pin-title">
   <form id="pin-form" class="form">

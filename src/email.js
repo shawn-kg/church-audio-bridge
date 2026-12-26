@@ -115,6 +115,6 @@ export function summaryEmail(summary) {
   const n = summary.changes;
   return {
     subject: n ? `Sound desk: ${n} change${n === 1 ? '' : 's'}, ${span}` : `Sound desk: no changes, ${span}`,
-    text: `${summary.text.trim()}\n\nCompared between the after-service snapshots of both X32s. The same list is on the bridge's History tab.\n`
+    text: `${summary.text.trim()}\n\nCompared between the after-service snapshots of both X32s. The same list is on the bridge's History page.\n`
   };
 }

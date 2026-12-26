@@ -72,7 +72,7 @@ export async function check(baseUrl, buttons = {}) {
   for (const [action, loc] of Object.entries(buttons)) {
     if (!String(loc || '').trim()) out.buttons[action] = { ok: null, message: 'Not set: the page asks people to press it on the Stream Deck.' };
     else if (!parseLocation(loc)) out.buttons[action] = { ok: false, message: 'Write it as page/row/column, for example 1/0/2.' };
-    else out.buttons[action] = { ok: true, message: 'Looks right; press it once on the Start up tab to be sure.' };
+    else out.buttons[action] = { ok: true, message: 'Looks right; press it once under Start up on Ask to be sure.' };
   }
   let res;
   try {

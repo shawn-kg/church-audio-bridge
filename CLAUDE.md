@@ -1,7 +1,7 @@
 # Church audio bridge
 
 A Node program on the church Mac mini that mirrors two Behringer X32s over OSC and serves a status page:
-live view, Start up, Levels, Troubleshoot, Ask (plain words, optional AI), History, Settings.
+four sections: Ask (a conversation in plain words, optional AI, with Start up and Something wrong? as folding panels), Status (with Levels), History, Settings.
 The FOH X32 is on Ethernet; the monitor X32 is on the VoxNet 2.4 GHz Wi-Fi and is fed from FOH over AES50 A.
 No DL16 on Sundays. SuperRack (Waves) and Bitfocus Companion run on the same Mac.
 

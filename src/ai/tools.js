@@ -101,7 +101,7 @@ export const TOOLS = [
   {
     name: 'troubleshoot',
     kind: 'read',
-    description: "Run one of the guided troubleshooting checks, as on the Troubleshoot tab: scan (hidden mutes), channel, inear, room, stream, wedge or p16. Returns the steps, a verdict, console fixes and checks to do by hand.",
+    description: "Run one of the guided troubleshooting checks, as under Something wrong? on the page: scan (hidden mutes), channel, inear, room, stream, wedge or p16. Returns the steps, a verdict, console fixes and checks to do by hand.",
     input_schema: obj({
       problem: { type: 'string', enum: PROBLEMS.filter(p => p.id !== 'trace').map(p => p.id) },
       channel: CHANNEL,

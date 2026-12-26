@@ -84,23 +84,51 @@
   };
   const WORD = { online: 'Connected', syncing: 'Reading settings…', connecting: 'Looking for it…', offline: 'Not answering', stopped: 'Not set up' };
 
-  let tab = 'status';
+  let tab = 'ask';
   let consoleId = 'foh';
   let lastStatus = null;
 
-  /* ---------- tabs ---------- */
+  /* ---------- sections (the side menu) and the two panels on Ask ---------- */
+  const SECTIONS = ['ask', 'status', 'history', 'setup'];
+  const setMenu = open => { document.body.classList.toggle('menu-open', open); $('#menu-btn').setAttribute('aria-expanded', open); };
+  $('#menu-btn').addEventListener('click', () => setMenu(!document.body.classList.contains('menu-open')));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
   document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
   function showTab(t) {
     tab = t;
+    setMenu(false);
     document.querySelectorAll('.tab').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-pressed', b.dataset.tab === t); });
-    for (const id of ['status', 'startup', 'levels', 'troubleshoot', 'ask', 'history', 'setup']) $(`#tab-${id}`).hidden = id !== t;
-    if (t === 'status') loadChannels();
-    if (t === 'startup') loadStartup();
-    if (t === 'levels') loadLevels();
-    if (t === 'troubleshoot') loadTroubleshoot();
-    if (t === 'ask') loadAskWho();
+    for (const id of SECTIONS) $(`#tab-${id}`).hidden = id !== t;
+    if (t === 'status') { loadChannels(); loadLevels(); }
+    if (t === 'ask') {
+      loadAskWho();
+      if (panelOpen('startup')) loadStartup();
+      if (panelOpen('trouble')) loadTroubleshoot();
+    }
     if (t === 'history') loadHistory();
     if (t === 'setup') loadSetup();
+  }
+  /** Whether a panel on Ask is in view: Ask is showing and the panel is unfolded. */
+  const panelOpen = id => tab === 'ask' && $(`#panel-${id}`).open;
+  {
+    const d = $('#panel-channels');
+    d.open = localStorage.getItem('panel-channels') === 'open';
+    d.addEventListener('toggle', () => { localStorage.setItem('panel-channels', d.open ? 'open' : 'closed'); if (d.open) loadChannels(); });
+  }
+  for (const id of ['startup', 'trouble']) {
+    const d = $(`#panel-${id}`);
+    d.open = localStorage.getItem(`panel-${id}`) === 'open';
+    d.addEventListener('toggle', () => {
+      localStorage.setItem(`panel-${id}`, d.open ? 'open' : 'closed');
+      if (d.open && tab === 'ask') (id === 'startup' ? loadStartup : loadTroubleshoot)();
+    });
+  }
+  /** Show Ask with one of its panels unfolded and in view. */
+  function openPanel(id) {
+    const d = $(`#panel-${id}`);
+    if (tab !== 'ask') showTab('ask');
+    if (!d.open) d.open = true;
+    d.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   document.querySelectorAll('.seg[data-console]').forEach(b => b.addEventListener('click', () => {
     consoleId = b.dataset.console;
@@ -123,6 +151,14 @@
       card.append(el('div', 'detail', `Last heard ${ago(c.lastHeard)} · ${c.mirrored} of ${c.total} settings mirrored`));
       box.append(card);
     }
+    const line = $('#status-line');
+    line.replaceChildren();
+    status.consoles.forEach((c, i) => {
+      if (i) line.append(document.createTextNode(' · '));
+      const item = el('span', 'item');
+      item.append(el('span', `dot ${c.status}`), document.createTextNode(` ${c.label.replace(/ X32$/, '')} ${WORD[c.status] || c.status}`));
+      line.append(item);
+    });
     if (status.needsSetup && tab !== 'setup') showTab('setup');
   }
 
@@ -252,7 +288,7 @@
     try {
       const p = await api('/api/scenes/plan', { method: 'POST', body: JSON.stringify({ console: sceneConsole, ...body }) });
       afterApply = loadScenes;
-      renderPlan(p, $('#tab-startup'));
+      planFrom('startup', p, 'Scenes');
     } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
   }
   $('#scene-save').addEventListener('submit', ev => {
@@ -303,7 +339,7 @@
     };
     tick();
     let n = 0;
-    wavesTimer = setInterval(() => { if (++n > 15 || tab !== 'startup') clearInterval(wavesTimer); else tick(); }, 2000);
+    wavesTimer = setInterval(() => { if (++n > 15 || !panelOpen('startup')) clearInterval(wavesTimer); else tick(); }, 2000);
   }
 
   function stepItem(st) {
@@ -322,16 +358,40 @@
       p = await api('/api/plans', { method: 'POST', body: JSON.stringify({ groups: [...picked], service, waves: $('#waves').checked }) });
     } catch (e) { alert(e.message); return; }
     afterApply = null;
-    renderPlan(p, $('#tab-startup'));
+    planFrom('startup', p, 'Start up');
   });
 
-  // Called after a plan is applied (the Levels tab uses it to clear its pending moves).
+  /** A plan built in a panel on Ask: it goes into the conversation, and the panel folds away. */
+  function planFrom(panel, p, from) {
+    const d = planReply(p, from, `${p.title}: here's the plan. Nothing has changed yet.`);
+    $(`#panel-${panel}`).open = false;
+    toNewest(d);
+  }
+
+  // Called after a plan is applied (Levels uses it to clear its pending moves).
   let afterApply = null;
 
-  /** Show a plan in the given tab. The plan, result and recently-applied cards are shared between tabs. */
+  /** Before the shared result card moves on, leave a copy of it in its message (Undo stays in Recently applied). */
+  function freezeResult() {
+    const rc = $('#result-card');
+    if (rc.hidden || !rc.closest('#ask-thread')) return;
+    const copy = rc.cloneNode(true);
+    copy.removeAttribute('id');
+    copy.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+    copy.querySelector('.row-btns')?.remove();
+    rc.before(copy);
+  }
+  /** Show a plan where `section` (a section, or a reply in the conversation) has its .plan-anchor. */
   function renderPlan(p, section) {
+    freezeResult();
+    const card = $('#plan-card');
+    const old = card.closest('.bubble');
+    if (old && old !== section && !card.hidden) old.append(el('p', 'note', 'Replaced by a newer plan.'));
     plan = p;
-    section.querySelector('.plan-anchor').before($('#plan-card'), $('#result-card'), $('#applied-card'));
+    // In the conversation the plan sits inside its reply; "Recently applied" stays where it was.
+    // "Recently applied" stays under Start up, where Undo is looked for.
+    if (section.classList.contains('bubble')) section.querySelector('.plan-anchor').before(card);
+    else section.querySelector('.plan-anchor').before(card, $('#result-card'));
     loadApplied();
     $('#result-card').hidden = true;
     $('#plan-card').hidden = false;
@@ -402,9 +462,16 @@
     try {
       const r = await act(`/api/plans/${plan.id}/apply`, { confirmLive: f.confirmLive.checked });
       msg.textContent = '';
+      const inThread = !!$('#plan-card').closest('#ask-thread');
       $('#plan-card').hidden = true;
       plan = null;
+      if (inThread) {
+        freezeResult();
+        const d = bubble('a', null, el('div', 'result-anchor'));
+        d.querySelector('.result-anchor').before($('#result-card'));
+      }
       showResult(r);
+      if (inThread) toNewest($('#result-card'));
       loadApplied();
       if (afterApply) afterApply();
     } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
@@ -412,6 +479,9 @@
 
   function showResult(r) {
     $('#result-card').hidden = false;
+    const u = $('#result-undo');
+    u.hidden = !r.undoId;
+    u.onclick = async () => { if (await undo(r.undoId)) u.hidden = true; };
     const failed = r.results.filter(x => !x.landed);
     const sum = $('#result-summary');
     sum.className = 'verdict ' + (failed.length ? 'problem' : 'fine');
@@ -448,9 +518,13 @@
     }
   }
 
+  /** Undo an applied change. Resolves true once the undo went through. */
   async function undo(id) {
-    const confirmLive = !!startup?.lock?.on;
-    if (confirmLive && !confirm('The service is on. Have you checked this undo with whoever is at the desk?')) return;
+    // The lock is read fresh: Start up (where it's shown) may never have been opened.
+    let lock = startup?.lock;
+    try { lock = (await api('/api/startup')).lock; } catch { /* offline: use what we had */ }
+    const confirmLive = !!lock?.on;
+    if (confirmLive && !confirm('The service is on. Have you checked this undo with whoever is at the desk?')) return false;
     try {
       const r = await act(`/api/applied/${id}/undo`, { confirmLive });
       const notes = r.results.filter(x => x.action && x.why).map(x => `\n• ${x.why}`).join('');
@@ -463,7 +537,8 @@
       alert(`${head}${bits.length ? ` ${bits.join(', ')}.` : ''}${notes}`);
       loadApplied();
       loadScenes();
-    } catch (e) { alert(e.message); }
+      return true;
+    } catch (e) { alert(e.message); return false; }
   }
 
   /* ---------- troubleshooting ---------- */
@@ -552,9 +627,9 @@
     run();
   }
 
-  /** Open the Troubleshoot tab on a check (from the Ask tab). */
+  /** Open Something wrong? on a check (from a typed question). */
   async function openCheck(q) {
-    showTab('troubleshoot');
+    openPanel('trouble');
     if (!ts) ts = await api('/api/troubleshoot');
     const p = ts.problems.find(x => x.id === q.problem);
     if (p) pickProblem(p, q);
@@ -563,7 +638,7 @@
   async function runCheck() {
     clearInterval(tsTimer);
     await check();
-    tsTimer = setInterval(() => { if (tab === 'troubleshoot' && query) check(); else clearInterval(tsTimer); }, 2000);
+    tsTimer = setInterval(() => { if (panelOpen('trouble') && query) check(); else clearInterval(tsTimer); }, 2000);
   }
   async function check() {
     const r = await api('/api/troubleshoot', { method: 'POST', body: JSON.stringify(query) });
@@ -610,7 +685,15 @@
 
   function dropTsPlan() {
     lastFixes = '';
-    if ($('#plan-card').closest('#tab-troubleshoot')) { $('#plan-card').hidden = true; $('#result-card').hidden = true; }
+    retireFix('This fix was for an earlier check, so it was put away. Nothing was changed.');
+  }
+  /** A troubleshoot fix still waiting in the conversation goes away once its check changes. */
+  function retireFix(note) {
+    const card = $('#plan-card');
+    if (card.hidden || !plan?.title?.startsWith('Fix:') || !card.closest('#ask-thread')) return;
+    card.closest('.bubble').append(el('p', 'note', note));
+    card.hidden = true;
+    plan = null;
   }
 
   // The fixes card: console changes the bridge can make (through a plan and the PIN), and the rest by hand.
@@ -638,7 +721,7 @@
     $('#ts-hand').replaceChildren(...r.byHand.map(t => el('li', null, t)));
     $('#ts-fix-msg').textContent = '';
     // Once it's fixed (or the problem changed), a plan built for the old problem goes away.
-    if (!r.fixes.length && plan?.title?.startsWith('Fix:') && $('#plan-card').closest('#tab-troubleshoot')) $('#plan-card').hidden = true;
+    if (!r.fixes.length) retireFix('The check no longer finds this problem, so the fix was put away. Nothing was changed.');
   }
   $('#ts-review').addEventListener('click', async () => {
     const msg = $('#ts-fix-msg');
@@ -648,95 +731,156 @@
       const only = [...document.querySelectorAll('#ts-fixes input:checked')].map(cb => cb.value);
       const p = await api('/api/plans', { method: 'POST', body: JSON.stringify({ troubleshoot: query, only }) });
       afterApply = () => check();
-      renderPlan(p, $('#tab-troubleshoot'));
-      $('#plan-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      planFrom('trouble', p, 'Something wrong?');
     } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
   });
 
-  /* ---------- ask ---------- */
-  function listInto(box, ul, items) {
-    $(box).hidden = !items?.length;
-    $(ul).replaceChildren(...(items || []).map(t => el('li', null, t)));
-  }
-  document.querySelectorAll('#tab-ask .chip').forEach(b => b.addEventListener('click', () => {
-    $('#ask-text').value = b.textContent;
-    $('#ask-text').focus();
-  }));
+  /* ---------- ask: the conversation ---------- */
   let conversation = null;
+  const thread = $('#ask-thread');
   async function loadAskWho() {
     try {
       const { ai } = await api('/api/ask');
       $('#ask-who').textContent = ai.length
         ? `Answers come from ${ai[0]}${ai[1] ? ` (${ai[1]} as backup)` : ''}, and the simple reader when neither can.`
-        : 'No AI is set up (Settings), so the simple reader answers: faders, mutes, sends, names, colours, scenes, what is in a mix, and the Troubleshoot checks.';
+        : 'No AI is set up (Settings), so the simple reader answers: faders, mutes, sends, names, colours, scenes, what is in a mix, and the checks under Something wrong?.';
     } catch { /* offline */ }
   }
+  const showEmpty = () => { $('#ask-empty').hidden = !!thread.childElementCount; $('#ask-new').hidden = !thread.childElementCount; };
+  const toNewest = node => node.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  /** One message: `cls` is "q" (yours) or "a" (a reply); `extra` are elements added under the text. */
   function bubble(cls, text, ...extra) {
-    const d = el('div', `bubble ${cls}`, text);
+    const d = el('div', `bubble ${cls}`);
+    if (text) d.append(el('span', 'text', text));
     for (const x of extra) if (x) d.append(x);
-    $('#ask-thread').append(d);
+    thread.append(d);
+    showEmpty();
+    toNewest(d);
     return d;
   }
+  /** Fill a reply (the "Looking…" placeholder) with its answer. */
+  function fillReply(d, text, meta, ...extra) {
+    d.className = 'bubble a';
+    d.replaceChildren();
+    if (text) d.append(el('span', 'text', text));
+    for (const x of extra) if (x) d.append(x);
+    if (meta) d.append(el('span', 'meta', meta));
+    toNewest(d);
+    return d;
+  }
+  /** A reply that carries a plan, with its Apply right there. `from` says what made it. */
+  function planReply(p, from, say) {
+    const d = bubble('a', say, el('span', 'meta', from));
+    d.append(el('div', 'plan-anchor'));
+    renderPlan(p, d);
+    return d;
+  }
+  function listsOf(groups) {
+    const box = el('div', 'reply-lists');
+    for (const [title, items, cls] of groups) {
+      if (!items?.length) continue;
+      const ul = el('ul', cls);
+      for (const t of items) ul.append(el('li', null, t));
+      box.append(el('h3', null, title), ul);
+    }
+    return box.childElementCount ? box : null;
+  }
+  /** Put the shared plan and result cards back out of the thread before it's cleared. */
+  function parkCards() {
+    if (!$('#plan-card').closest('#ask-thread') && !$('#result-card').closest('#ask-thread')) return;
+    $('#tab-startup .plan-anchor').before($('#plan-card'), $('#result-card'));
+    $('#plan-card').hidden = true;
+    $('#result-card').hidden = true;
+    plan = null;
+  }
+  // The conversation is kept in this browser tab, so a reload doesn't lose it. Plans aren't kept:
+  // a plan is checked against the desks when it's made, so after a reload it's asked for again.
+  const KEEP = 'ask-thread';
+  function saveThread() {
+    const messages = [...thread.querySelectorAll(':scope > .bubble:not(.pending)')].map(b => ({
+      who: b.classList.contains('q') ? 'q' : 'a',
+      text: b.querySelector(':scope > .text')?.textContent || b.querySelector('.verdict')?.textContent || '',
+      meta: b.querySelector(':scope > .meta')?.textContent || undefined,
+      // Only a plan still waiting to be applied is worth asking for again.
+      hadPlan: (b.contains($('#plan-card')) && !$('#plan-card').hidden) || undefined
+    })).filter(m => m.text).slice(-40);
+    try { sessionStorage.setItem(KEEP, JSON.stringify({ conversation, messages })); } catch { /* private mode: just don't keep it */ }
+  }
+  let saveTimer = null;
+  new MutationObserver(() => { clearTimeout(saveTimer); saveTimer = setTimeout(saveThread, 300); }).observe(thread, { childList: true, subtree: true });
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(KEEP) || 'null');
+    if (kept?.messages?.length) {
+      conversation = kept.conversation || null;
+      for (const m of kept.messages) {
+        const d = bubble(m.who, m.text, m.meta ? el('span', 'meta', m.meta) : null);
+        if (m.hadPlan) d.append(el('p', 'note', 'This plan was not kept after the page reloaded. Ask again to see it.'));
+      }
+    }
+  } catch { /* nothing kept */ }
+
+  document.querySelectorAll('#ask-main .chip').forEach(b => b.addEventListener('click', () => {
+    $('#ask-text').value = b.textContent;
+    $('#ask-form').requestSubmit();
+  }));
+  $('#ask-text').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#ask-form').requestSubmit(); }
+  });
   $('#ask-new').addEventListener('click', () => {
     conversation = null;
-    $('#ask-thread').replaceChildren();
-    $('#ask-reply').hidden = true;
-    $('#ask-msg').textContent = '';
-    $('#ask-new').hidden = true;
-    if ($('#plan-card').closest('#tab-ask')) { $('#plan-card').hidden = true; $('#result-card').hidden = true; }
+    parkCards();
+    thread.replaceChildren();
+    try { sessionStorage.removeItem(KEEP); } catch { /* fine */ }
+    showEmpty();
     $('#ask-text').focus();
   });
   $('#ask-form').addEventListener('submit', async e => {
     e.preventDefault();
     const f = e.target;
-    const msg = $('#ask-msg');
+    const submit = f.querySelector('button[type=submit]');
+    // Enter while a reply is on its way waits for it: one question at a time.
+    if (submit.disabled) return;
     const text = f.text.value.trim();
     if (!text) return;
-    msg.className = 'msg';
-    msg.textContent = 'Looking at the consoles… (this can take up to a minute)';
-    $('#ask-reply').hidden = true;
-    const submit = f.querySelector('button[type=submit]');
+    f.text.value = '';
+    bubble('q', text);
+    const reply = bubble('a pending', 'Looking at the consoles… (this can take up to a minute)');
     submit.disabled = true;
-    if ($('#plan-card').closest('#tab-ask')) { $('#plan-card').hidden = true; $('#result-card').hidden = true; }
     try {
       const r = await act('/api/ask', { text, conversation });
-      f.text.value = '';
-      bubble('q', text);
-      $('#ask-new').hidden = false;
-      msg.textContent = '';
       const notice = r.notice ? el('span', 'notice', r.notice) : null;
       if (r.kind === 'answer') {
-        conversation = r.conversation;
+        if (r.by !== 'parser') conversation = r.conversation;
         const bits = [r.by === 'parser' ? 'Simple reader' : r.by];
         if (r.looked) bits.push(`looked at the consoles ${r.looked} time${r.looked === 1 ? '' : 's'}`);
         if (r.replacedPlans) bits.push('only its last plan is shown');
-        bubble('a', r.answer, el('span', 'meta', bits.join(' · ')), notice);
-        if (r.plan) {
-          afterApply = null;
-          renderPlan(r.plan, $('#tab-ask'));
-          $('#plan-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
+        fillReply(reply, r.answer, bits.join(' · '), notice);
+        if (r.plan) { afterApply = null; reply.append(el('div', 'plan-anchor')); renderPlan(r.plan, reply); }
         return;
       }
       // The simple reader.
-      conversation = null;
-      $('#ask-reply').hidden = false;
-      listInto('#ask-got', '#ask-understood', r.understood);
-      listInto('#ask-missed', '#ask-not', [...(r.notUnderstood || []), ...(r.refused || []).map(x => `${x.what}: ${x.reason}`)]);
-      listInto('#ask-same', '#ask-already', (r.alreadySo || []).map(x => `${x.what}: ${x.reason}`));
-      const say = r.kind === 'troubleshoot' ? 'Opening the check on the Troubleshoot tab.'
-        : r.kind === 'changes' && r.plan ? 'Here is the plan. Nothing has changed yet.'
-        : r.kind === 'changes' ? 'Nothing to change: the consoles already match, or the change was refused.'
-        : 'Not sure what to do. Try one of the examples, or use the Levels and Troubleshoot tabs.';
-      bubble('a', say, el('span', 'meta', 'Simple reader'), notice);
-      if (r.kind === 'troubleshoot') openCheck(r.query);
-      else if (r.plan) {
-        afterApply = null;
-        renderPlan(r.plan, $('#tab-ask'));
-        $('#plan-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const lists = listsOf([
+        ['Understood', r.understood],
+        ['Not understood', [...(r.notUnderstood || []), ...(r.refused || []).map(x => `${x.what}: ${x.reason}`)], 'missed'],
+        ['Already so', (r.alreadySo || []).map(x => `${x.what}: ${x.reason}`)]
+      ]);
+      if (r.kind === 'troubleshoot') {
+        const open = el('button', 'btn', 'Open the check');
+        open.type = 'button';
+        open.addEventListener('click', () => openCheck(r.query));
+        fillReply(reply, 'That sounds like a problem to check. The check looks at both consoles in signal order.', 'Simple reader', lists, open, notice);
+        return;
       }
-    } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
-    finally { submit.disabled = false; }
+      const say = r.kind === 'changes' && r.plan ? "Here's the plan. Nothing has changed yet."
+        : r.kind === 'changes' ? 'Nothing to change: the consoles already match, or the change was refused.'
+        : 'Not sure what to do. Try one of the examples, Something wrong? above, or Levels on the Status page.';
+      fillReply(reply, say, 'Simple reader', lists, notice);
+      if (r.plan) { afterApply = null; reply.append(el('div', 'plan-anchor')); renderPlan(r.plan, reply); }
+    } catch (err) {
+      const what = err instanceof TypeError ? "Couldn't reach the bridge. Check this device is on the church network, then try again." : `${err.message} Try again, or say it another way.`;
+      fillReply(reply, what, 'Not sent');
+      reply.classList.add('err');
+    } finally { submit.disabled = false; }
   });
 
   /* ---------- history ---------- */
@@ -1160,7 +1304,7 @@
   function refreshStripsSoon() {
     clearTimeout(stripTimer);
     stripTimer = setTimeout(() => {
-      if (tab === 'levels' && !$('#strips').contains(document.activeElement)) loadStrips();
+      if (tab === 'status' && !$('#strips').contains(document.activeElement)) loadStrips();
     }, 1500);
   }
 
@@ -1178,7 +1322,7 @@
   }
   const loadAlertsSoon = () => { clearTimeout(alertsTimer); alertsTimer = setTimeout(loadAlerts, 1000); };
   $('#alerts-open').addEventListener('click', async () => {
-    showTab('troubleshoot');
+    openPanel('trouble');
     await loadTroubleshoot();
     pickProblem(ts.problems.find(p => p.id === 'scan'));
   });
@@ -1192,7 +1336,7 @@
     if (Date.now() - alertsAt > 5000) { alertsAt = Date.now(); loadAlerts(); }
   });
   events.addEventListener('logged', e => {
-    if (tab === 'levels') refreshStripsSoon();
+    if (tab === 'status') refreshStripsSoon();
     loadAlertsSoon();
     if (tab !== 'history') return;
     const list = $('#changes');
@@ -1200,6 +1344,6 @@
     list.prepend(changeItem(JSON.parse(e.data)));
   });
 
-  showTab('status');
+  showTab('ask');
   loadAlerts();
 })();

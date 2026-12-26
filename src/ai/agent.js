@@ -88,7 +88,7 @@ export async function runAgent({ question, provider, ctx, history = [], limits =
       ? 'That took too long, so I stopped.'
       : 'That needed more steps than I am allowed, so I stopped.';
     if (plans.length) answer += ' The plan below was already made: check it before applying.';
-    else answer += ' Try asking for one thing at a time, or use the Troubleshoot and Levels tabs.';
+    else answer += ' Try asking for one thing at a time, or use Something wrong? on Ask, or Levels on the Status page.';
   }
   return { answer, plans, calls, steps, stopped, messages };
 }

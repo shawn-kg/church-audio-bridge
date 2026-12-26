@@ -101,7 +101,7 @@ Errors come back in plain words ("the API key was refused", "the free limit was 
 
 `src/ai/agent.js` runs one question: the system prompt, the question, and the tools from 4.1. The AI calls tools, sees what they return, and answers. Limits: 8 rounds with the AI, 16 tool calls, 45 seconds, and tool results cut to 12,000 characters. On a limit it stops and says so, keeping any plan it already made. An unknown tool or bad input goes back to the AI as an error it can read. The system prompt tells it to look before answering, to use `get_setup` for names, never to claim it changed anything, and to ask rather than guess whose mix.
 
-**Settings → AI for the Ask tab:** pick the provider, optionally a model, and paste the key. The key is saved in `config.json` in the bridge's data folder (readable only by the Mac mini user), is never sent back to the page, and can be removed. `GROQ_API_KEY` or `GEMINI_API_KEY` in the environment also work. **Test the connection** sends a one-line question. The Ask tab starts using the AI in 4.4.
+**Settings → AI for Ask:** pick the provider, optionally a model, and paste the key. The key is saved in `config.json` in the bridge's data folder (readable only by the Mac mini user), is never sent back to the page, and can be removed. `GROQ_API_KEY` or `GEMINI_API_KEY` in the environment also work. **Test the connection** sends a one-line question. The Ask tab starts using the AI in 4.4.
 
 Tested here against a scripted fake AI and a local stand-in for each provider's API (request shape, headers, tool-call round trips, errors). A real call has to wait for the Mac mini, which can reach the internet.
 
@@ -120,7 +120,7 @@ Both are free and need no card. Leave billing off: then nothing can be charged, 
 
 1. **Gemini:** at aistudio.google.com, sign in with the church's Google account, accept the terms, then **Get API key → Create API key**. The key starts with `AIza`.
 2. **Groq:** at console.groq.com, sign up (the same email, or Google sign-in), then **API Keys → Create API Key**, named e.g. "church bridge". It is shown only once; it starts with `gsk_`.
-3. On the bridge: **Settings → AI for the Ask tab**, unlock, paste each key in its box, Main = Google Gemini, Backup = Groq, **Save**, then **Test** on each.
+3. On the bridge: **Settings → AI for Ask**, unlock, paste each key in its box, Main = Google Gemini, Backup = Groq, **Save**, then **Test** on each.
 
 The same steps are on the bridge's own Settings page, under **How to set this up** and **How to get a free … key** for each provider. If a key is ever shared or lost, delete it on the provider's site and paste a new one. On Gemini's free tier Google may use what is sent to improve its products; the bridge only sends the question and console facts, never PINs.
 
