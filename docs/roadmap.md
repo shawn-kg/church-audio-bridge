@@ -4,7 +4,7 @@ _This file is the master copy. Update it in the same pull request as any change 
 
 Four new features are planned for the sound assistant, in the order below. Waves is first because every piece of it already exists. None starts until the bridge has been tested at church against the real X32s. Each will be its own pull request against `main`.
 
-**Going through the roadmap with the owner, for the new page (started 2026-12-26):** done: the common pattern (below) and 1, Waves. Next: 2, linking (a decision is waiting), then 3, scenes with routing, 4, processing, flows, and the other open items. Each item gets a line on how it looks in Ask and its panels, and its decision.
+**Going through the roadmap with the owner, for the new page (started 2026-12-26):** done: the common pattern (below), 1, Waves, and 2, linking (design waiting for approval). Next: 3, scenes with routing, 4, processing, flows, and the other open items. Each item gets a line on how it looks in Ask and its panels, and its decision.
 
 The safety rules stay as they are unless a decision at the end of this doc changes them. The AI only proposes plans, and a person applies them with the team PIN.
 
@@ -84,18 +84,9 @@ One limit: the bridge can’t see which session SuperRack loaded. Leave the Sund
 
 Saying “link channels 13 and 14” (or a pair of buses) should make a plan that links them as a stereo pair on the chosen console. Today the reader doesn’t understand it, and the AI has no linking tool.
 
-**In the new page (proposed 2026-12-26, not yet agreed):** typed in Ask, by number or name ("link the keys"); the plan in the reply names the console and refuses pairs the X32 can't link. Levels already shows a linked pair as one fader. The bridge reads the desk's own link preferences (`/config/linkcfg`: preamp, EQ, dynamics, fader and mute) before building the plan, so the plan can say exactly what the link will copy.
+**Decided 2026-12-26 (owner):** linking copies preamp settings, EQ, gate and compressor on these desks, and that is accepted. The plan warns, listing what will be overwritten; the bridge saves both channels first so Undo can put them back. Design, waiting for approval: `docs/superpowers/specs/2026-12-26-link-channels-design.md`.
 
-**Next session starts here:** the owner was choosing between refusing the link when the desk would copy EQ or dynamics (and saying what to change in the desk's link preferences: the suggestion, since it keeps processing off-limits), or allowing it with a warning listing what gets copied.
-
-The X32 only links odd–even neighbours (1–2, 13–14, and so on), so the plan must refuse other pairs and say why.
-
-The safety question: when a pair is linked, the X32 copies settings from one channel to the other. Depending on the desk’s link settings, that can include EQ, gate and compressor, which the AI is never allowed to change. The plan has to show exactly what the link will copy before Apply, and either:
-
-- allow linking only when the copy touches level, mute and sends, or
-- allow it with a clear warning listing the processing it will copy.
-
-Unlinking needs the same care, and undo has to restore both channels as they were.
+The X32 only links odd–even neighbours (1–2, 13–14, and so on), so the plan refuses other pairs and says why.
 
 ## 3. Create a scene with specific routing
 
@@ -111,9 +102,9 @@ Whatever is allowed, the plan should show the signal path before and after for e
 
 ## 4. Processing in scenes (EQ, gate, compressor)
 
-A scene could also carry each channel’s processing: “make a scene with a high-pass on the vocals” or “copy channel 3’s EQ to channel 4”. Today EQ, gain, 48V, gate, compressor and inserts are never changed by the AI. They’re set at the desk, and saving a scene there captures them.
+A scene could also carry each channel’s processing: “make a scene with a high-pass on the vocals” or “copy channel 3’s EQ to channel 4”. Today the bridge can't edit EQ, gain, gate or compressor. They’re set at the desk, and saving a scene there captures them.
 
-This is the biggest change to the safety rules, so it comes last and only if wanted. If it goes ahead, the suggestion is: 48V stays off-limits for good (it can damage mics and kit), gain stays off-limits during service hours, and processing changes are shown as before/after values in the plan.
+**Decided 2026-12-26 (owner):** the rule against the AI changing EQ, preamp gain, gate and compressor is dropped, because the app will edit them. Still to design: the limits. The suggestion is: 48V stays off-limits for good (it can damage mics and kit), gain stays off-limits during service hours, and processing changes are shown as before/after values in the plan.
 
 ## Other open items
 
@@ -211,7 +202,6 @@ Routing not read yet: output delays, the AES/EBU and recorder outputs, bus and m
 | Feature | Decision | Options |
 | --- | --- | --- |
 | Ask at the centre | When does Ask recommend saving a request as a flow? (Flows are added by Ask’s recommendation or a section’s Add flow button, and saved with the PIN.) | After a request repeats (e.g. 3 times) · after any multi-step plan that applied cleanly · only when someone asks |
-| Linking channels | What happens when the desk's link preferences would copy EQ or dynamics? | Refuse and say what to change at the desk (suggested) · allow with a warning listing what gets copied |
 | Scenes with routing | How far may the AI change routing? | Sends and bus assignments · plus outputs and P16 slots · plus the input patch |
-| Processing in scenes | Allow it at all? | No · EQ, gate and compressor only, never 48V |
+| Processing (EQ, gain, gate, compressor) | Allowed (2026-12-26). What limits? | How far one change may go · gain during service hours · before and after values in the plan |
 | Any X32 command | Which risk level does each area get, and what is never allowed? | Start from the four levels above and adjust per area |

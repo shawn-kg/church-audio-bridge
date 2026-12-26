@@ -35,13 +35,13 @@ At church next time:
 
 ## Next
 
-1. **Carry on going through the roadmap with the owner** (`docs/roadmap.md`, "Going through the roadmap"): start at 2, linking channels, where the owner is choosing what happens when the desk's link preferences would copy EQ or dynamics. Then scenes with routing, processing, flows and the small items, each with how it fits Ask and its panels. Waves is decided: the Stream Deck button does it all.
+1. **Carry on going through the roadmap with the owner** (`docs/roadmap.md`, "Going through the roadmap"): linking channels is decided and its design is waiting for the owner's approval (`docs/superpowers/specs/2026-12-26-link-channels-design.md`); then plan and build it. The owner also dropped the rule against the AI changing EQ, gain, gate and compressor; the code still refuses them until feature 4 is designed. Next to go through: scenes with routing, processing, flows and the small items, each with how it fits Ask and its panels. Waves is decided: the Stream Deck button does it all.
 2. **Church test again** (owner, at church): the new page on a phone at the desk (Ask, both panels, Levels on Status, the Menu button), the fixes above, plus what wasn't reached last time:
    - moving a fader and pressing a mute on each desk shows on the page within a few seconds (the monitor desk is on Wi-Fi);
    - the bridge reports SuperRack as running when it's open (it looks for a process named "SuperRack Performer");
    - the Waves button in Settings points at the right Stream Deck button, and whether that button opens SuperRack itself.
 3. Waves from Ask (`docs/roadmap.md`, feature 1): an always-visible Turn on Waves button in Start up (the owner couldn't find today's, which only appears after ticking Use Waves) and the phrase in Ask; the Stream Deck button opens SuperRack. One pull request.
-4. Then the roadmap's order, each needing its decision first: linking channels, scenes with routing, processing, Ask at the centre with flows.
+4. Then the roadmap's order, each needing its decision first: scenes with routing, processing, Ask at the centre with flows.
 
 Also at church: set up the weekly summary email (`docs/church-setup.md`, Weekly summary email) and check the test email arrives. It has only been tested against a fake mail server.
 
@@ -51,7 +51,8 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
-| 2026-12-26 | Roadmap gone through for the new page as far as Waves (decided: the Stream Deck button opens SuperRack); linking's question recorded | this PR |
+| 2026-12-26 | Linking channels decided and designed (nothing built); EQ, gain, gate and compressor no longer ruled out | this PR |
+| 2026-12-26 | Roadmap gone through for the new page as far as Waves (decided: the Stream Deck button opens SuperRack); linking's question recorded | shawn-kg/church-audio-bridge#9 |
 | 2026-12-26 | The page is four sections (Ask, Status, History, Settings): Ask is a conversation with plans inside replies, Start up and Something wrong? fold above it, Levels is on Status | shawn-kg/church-audio-bridge#8 |
 | 2026-12-26 | Ask uses the desk's channel names (AI setup lookup and the simple reader); design and plan for Ask as a conversation with four sections | shawn-kg/church-audio-bridge#7 |
 | 2026-12-21 | Church test fixes: Gemini thought signatures, current default models and self-healing model choice, several renames and "what's in X's mix" in the simple reader, read-back retries, desk names on Levels, Companion errors and Test button | shawn-kg/church-audio-bridge#6 |
