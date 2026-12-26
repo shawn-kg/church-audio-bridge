@@ -424,7 +424,7 @@ function problemOf(s) {
   }
   const w = s.match(/\b(left|right) (?:floor )?(?:wedge|monitor)\b/);
   if (w) return { query: { problem: 'wedge', wedge: w[1] }, line: `The ${w[1]} wedge` };
-  if (/\bwedges?\b/.test(s)) return { query: { problem: 'wedge', wedge: 'left' }, line: 'The left wedge (pick the right one on the Troubleshoot tab if needed)' };
+  if (/\bwedges?\b/.test(s)) return { query: { problem: 'wedge', wedge: 'left' }, line: 'The left wedge (pick the right one under Something wrong? if needed)' };
   if (/\b(?:stream|livestream|live stream|online|youtube|facebook)\b/.test(s)) return { query: { problem: 'stream' }, line: 'The livestream' };
   const person = s.match(new RegExp(`\\b(${PEOPLE})\\b`));
   if (person && (new RegExp(`\\b(?:${EARS}|herself|himself|themselves|themself|their (?:own )?voice|her voice|his voice|hear)\\b`)).test(s) && /\bhear\b|\bear|\biem|\bmix|\bmonitor|\bpack/.test(s)) {

@@ -469,7 +469,7 @@ export function createServer(ctx) {
           slot,
           name: typeof body.name === 'string' ? body.name : undefined,
           note: typeof body.note === 'string' ? body.note : undefined,
-          reason: body.action === 'recall' ? 'Recall asked for on the Start up tab' : 'Save asked for on the Start up tab'
+          reason: body.action === 'recall' ? 'Recall asked for in Scenes' : 'Save asked for in Scenes'
         });
         const title = body.action === 'recall' ? `Recall scene ${slot}` : 'Save a scene';
         return send(res, 200, makePlan({ title, changes: sc.changes, refused: sc.refused }, consoles));
@@ -641,14 +641,14 @@ export function createServer(ctx) {
               // On both, the same name is looked up on each desk: their numbers can differ.
               for (const cid of which) {
                 const found = findScenes(consoles, { console: cid, slot: sc.slot, name: sc.name });
-                if (!found.length) return ask(`No scene ${what} on the ${conLabel(cid)}. The Start up tab lists the scenes.`);
+                if (!found.length) return ask(`No scene ${what} on the ${conLabel(cid)}. Start up on Ask lists the scenes.`);
                 if (found.length > 1) return ask(`Which ${what} on the ${conLabel(cid)}? ${found.slice(0, 6).map(f => `scene ${f.slot} "${f.name}"`).join('; ')}. Say the number or the whole name.`);
                 steps.push({ console: cid, action: 'recall', slot: found[0].slot });
                 understood.push(`Recall ${conLabel(cid)} scene ${found[0].slot} "${found[0].name}"`);
               }
             } else {
               const found = findScenes(consoles, { slot: sc.slot, name: sc.name });
-              if (!found.length) return ask(`No scene ${what}. The Start up tab lists the scenes.`);
+              if (!found.length) return ask(`No scene ${what}. Start up on Ask lists the scenes.`);
               if (found.length > 1) return ask(`Which ${what}? ${found.slice(0, 6).map(f => `${conLabel(f.console)} scene ${f.slot} "${f.name}"`).join('; ')}. Say the console (or "on both") and the number or whole name.`);
               steps.push({ console: found[0].console, action: 'recall', slot: found[0].slot });
               understood.push(`Recall ${conLabel(found[0].console)} scene ${found[0].slot} "${found[0].name}"`);

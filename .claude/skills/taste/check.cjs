@@ -1,4 +1,4 @@
-// Taste check for the bridge page: screenshots every tab at phone, iPad and laptop widths,
+// Taste check for the bridge page: screenshots every section (and the two panels on Ask) at phone, iPad and laptop widths,
 // and measures the things a person at the desk would trip over.
 //   node .claude/skills/taste/check.cjs [url] [outDir] [pin]
 // Defaults: http://localhost:8787, ./taste-out, PIN 1234 (the dev server's, set if none is).
@@ -27,6 +27,8 @@ function audit({ MIN_TAP, GOOD_TAP, MIN_FONT }) {
   const shown = (el) => {
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) return false;
+    // Content of a folded <details> keeps its boxes in Chrome but isn't drawn.
+    if (el.checkVisibility && !el.checkVisibility()) return false;
     const s = getComputedStyle(el);
     return s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05 && !el.closest('[hidden]');
   };
@@ -137,8 +139,13 @@ function audit({ MIN_TAP, GOOD_TAP, MIN_FONT }) {
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     await page.goto(URL_, { waitUntil: 'networkidle' });
 
+    // On a phone the sections sit in a drawer behind the Menu button.
+    const pick = async (tab) => {
+      if (await page.locator('#menu-btn').isVisible()) await page.locator('#menu-btn').click();
+      await page.locator(`[data-tab=${tab}]`).click();
+    };
     // Locked first: what someone sees before the PIN.
-    await page.locator('[data-tab=ask]').click();
+    await pick('ask');
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(OUT, `ask-locked-${vp.width}.png`), fullPage: true });
     report.push({ tab: 'ask (locked)', width: vp.width, ...(await page.evaluate(audit, { MIN_TAP, GOOD_TAP, MIN_FONT })) });
@@ -149,11 +156,20 @@ function audit({ MIN_TAP, GOOD_TAP, MIN_FONT }) {
 
     const tabs = await page.$$eval('[data-tab]', (els) => els.map((e) => e.dataset.tab));
     for (const tab of tabs) {
-      await page.locator(`[data-tab=${tab}]`).click();
-      await page.waitForTimeout(tab === 'troubleshoot' || tab === 'startup' ? 1500 : 600);
+      await pick(tab);
+      await page.waitForTimeout(tab === 'status' ? 1500 : 600);
       await page.screenshot({ path: path.join(OUT, `${tab}-${vp.width}.png`), fullPage: true });
       report.push({ tab, width: vp.width, ...(await page.evaluate(audit, { MIN_TAP, GOOD_TAP, MIN_FONT })) });
     }
+    // The two folding panels on Ask, one at a time.
+    for (const [panel, name] of [['startup', 'ask-startup'], ['trouble', 'ask-trouble']]) {
+      await pick('ask');
+      await page.evaluate((id) => { for (const d of document.querySelectorAll('details.panel')) d.open = d.id === `panel-${id}`; }, panel);
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: path.join(OUT, `${name}-${vp.width}.png`), fullPage: true });
+      report.push({ tab: name, width: vp.width, ...(await page.evaluate(audit, { MIN_TAP, GOOD_TAP, MIN_FONT })) });
+    }
+    await page.evaluate(() => { for (const d of document.querySelectorAll('details.panel')) d.open = false; });
     if (errors.length) report.push({ tab: '(whole page)', width: vp.width, findings: errors.map((e) => ({ level: 'fail', kind: 'js-error', what: e, where: [] })), facts: {} });
     await page.close();
   }

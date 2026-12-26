@@ -84,23 +84,51 @@
   };
   const WORD = { online: 'Connected', syncing: 'Reading settings…', connecting: 'Looking for it…', offline: 'Not answering', stopped: 'Not set up' };
 
-  let tab = 'status';
+  let tab = 'ask';
   let consoleId = 'foh';
   let lastStatus = null;
 
-  /* ---------- tabs ---------- */
+  /* ---------- sections (the side menu) and the two panels on Ask ---------- */
+  const SECTIONS = ['ask', 'status', 'history', 'setup'];
+  const setMenu = open => { document.body.classList.toggle('menu-open', open); $('#menu-btn').setAttribute('aria-expanded', open); };
+  $('#menu-btn').addEventListener('click', () => setMenu(!document.body.classList.contains('menu-open')));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
   document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
   function showTab(t) {
     tab = t;
+    setMenu(false);
     document.querySelectorAll('.tab').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-pressed', b.dataset.tab === t); });
-    for (const id of ['status', 'startup', 'levels', 'troubleshoot', 'ask', 'history', 'setup']) $(`#tab-${id}`).hidden = id !== t;
-    if (t === 'status') loadChannels();
-    if (t === 'startup') loadStartup();
-    if (t === 'levels') loadLevels();
-    if (t === 'troubleshoot') loadTroubleshoot();
-    if (t === 'ask') loadAskWho();
+    for (const id of SECTIONS) $(`#tab-${id}`).hidden = id !== t;
+    if (t === 'status') { loadChannels(); loadLevels(); }
+    if (t === 'ask') {
+      loadAskWho();
+      if (panelOpen('startup')) loadStartup();
+      if (panelOpen('trouble')) loadTroubleshoot();
+    }
     if (t === 'history') loadHistory();
     if (t === 'setup') loadSetup();
+  }
+  /** Whether a panel on Ask is in view: Ask is showing and the panel is unfolded. */
+  const panelOpen = id => tab === 'ask' && $(`#panel-${id}`).open;
+  {
+    const d = $('#panel-channels');
+    d.open = localStorage.getItem('panel-channels') === 'open';
+    d.addEventListener('toggle', () => { localStorage.setItem('panel-channels', d.open ? 'open' : 'closed'); if (d.open) loadChannels(); });
+  }
+  for (const id of ['startup', 'trouble']) {
+    const d = $(`#panel-${id}`);
+    d.open = localStorage.getItem(`panel-${id}`) === 'open';
+    d.addEventListener('toggle', () => {
+      localStorage.setItem(`panel-${id}`, d.open ? 'open' : 'closed');
+      if (d.open && tab === 'ask') (id === 'startup' ? loadStartup : loadTroubleshoot)();
+    });
+  }
+  /** Show Ask with one of its panels unfolded and in view. */
+  function openPanel(id) {
+    const d = $(`#panel-${id}`);
+    if (tab !== 'ask') showTab('ask');
+    if (!d.open) d.open = true;
+    d.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   document.querySelectorAll('.seg[data-console]').forEach(b => b.addEventListener('click', () => {
     consoleId = b.dataset.console;
@@ -123,6 +151,14 @@
       card.append(el('div', 'detail', `Last heard ${ago(c.lastHeard)} · ${c.mirrored} of ${c.total} settings mirrored`));
       box.append(card);
     }
+    const line = $('#status-line');
+    line.replaceChildren();
+    status.consoles.forEach((c, i) => {
+      if (i) line.append(document.createTextNode(' · '));
+      const item = el('span', 'item');
+      item.append(el('span', `dot ${c.status}`), document.createTextNode(` ${c.label.replace(/ X32$/, '')} ${WORD[c.status] || c.status}`));
+      line.append(item);
+    });
     if (status.needsSetup && tab !== 'setup') showTab('setup');
   }
 
@@ -303,7 +339,7 @@
     };
     tick();
     let n = 0;
-    wavesTimer = setInterval(() => { if (++n > 15 || tab !== 'startup') clearInterval(wavesTimer); else tick(); }, 2000);
+    wavesTimer = setInterval(() => { if (++n > 15 || !panelOpen('startup')) clearInterval(wavesTimer); else tick(); }, 2000);
   }
 
   function stepItem(st) {
@@ -325,10 +361,10 @@
     renderPlan(p, $('#tab-startup'));
   });
 
-  // Called after a plan is applied (the Levels tab uses it to clear its pending moves).
+  // Called after a plan is applied (Levels uses it to clear its pending moves).
   let afterApply = null;
 
-  /** Show a plan in the given tab. The plan, result and recently-applied cards are shared between tabs. */
+  /** Show a plan where `section` has its .plan-anchor. The plan, result and recently-applied cards are shared. */
   function renderPlan(p, section) {
     plan = p;
     section.querySelector('.plan-anchor').before($('#plan-card'), $('#result-card'), $('#applied-card'));
@@ -552,9 +588,9 @@
     run();
   }
 
-  /** Open the Troubleshoot tab on a check (from the Ask tab). */
+  /** Open Something wrong? on a check (from a typed question). */
   async function openCheck(q) {
-    showTab('troubleshoot');
+    openPanel('trouble');
     if (!ts) ts = await api('/api/troubleshoot');
     const p = ts.problems.find(x => x.id === q.problem);
     if (p) pickProblem(p, q);
@@ -563,7 +599,7 @@
   async function runCheck() {
     clearInterval(tsTimer);
     await check();
-    tsTimer = setInterval(() => { if (tab === 'troubleshoot' && query) check(); else clearInterval(tsTimer); }, 2000);
+    tsTimer = setInterval(() => { if (panelOpen('trouble') && query) check(); else clearInterval(tsTimer); }, 2000);
   }
   async function check() {
     const r = await api('/api/troubleshoot', { method: 'POST', body: JSON.stringify(query) });
@@ -658,7 +694,7 @@
     $(box).hidden = !items?.length;
     $(ul).replaceChildren(...(items || []).map(t => el('li', null, t)));
   }
-  document.querySelectorAll('#tab-ask .chip').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#ask-main .chip').forEach(b => b.addEventListener('click', () => {
     $('#ask-text').value = b.textContent;
     $('#ask-text').focus();
   }));
@@ -683,7 +719,7 @@
     $('#ask-reply').hidden = true;
     $('#ask-msg').textContent = '';
     $('#ask-new').hidden = true;
-    if ($('#plan-card').closest('#tab-ask')) { $('#plan-card').hidden = true; $('#result-card').hidden = true; }
+    if ($('#plan-card').closest('#ask-main')) { $('#plan-card').hidden = true; $('#result-card').hidden = true; }
     $('#ask-text').focus();
   });
   $('#ask-form').addEventListener('submit', async e => {
@@ -697,7 +733,7 @@
     $('#ask-reply').hidden = true;
     const submit = f.querySelector('button[type=submit]');
     submit.disabled = true;
-    if ($('#plan-card').closest('#tab-ask')) { $('#plan-card').hidden = true; $('#result-card').hidden = true; }
+    if ($('#plan-card').closest('#ask-main')) { $('#plan-card').hidden = true; $('#result-card').hidden = true; }
     try {
       const r = await act('/api/ask', { text, conversation });
       f.text.value = '';
@@ -713,7 +749,7 @@
         bubble('a', r.answer, el('span', 'meta', bits.join(' · ')), notice);
         if (r.plan) {
           afterApply = null;
-          renderPlan(r.plan, $('#tab-ask'));
+          renderPlan(r.plan, $('#ask-main'));
           $('#plan-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
         return;
@@ -724,15 +760,15 @@
       listInto('#ask-got', '#ask-understood', r.understood);
       listInto('#ask-missed', '#ask-not', [...(r.notUnderstood || []), ...(r.refused || []).map(x => `${x.what}: ${x.reason}`)]);
       listInto('#ask-same', '#ask-already', (r.alreadySo || []).map(x => `${x.what}: ${x.reason}`));
-      const say = r.kind === 'troubleshoot' ? 'Opening the check on the Troubleshoot tab.'
+      const say = r.kind === 'troubleshoot' ? 'Opening the check under Something wrong?.'
         : r.kind === 'changes' && r.plan ? 'Here is the plan. Nothing has changed yet.'
         : r.kind === 'changes' ? 'Nothing to change: the consoles already match, or the change was refused.'
-        : 'Not sure what to do. Try one of the examples, or use the Levels and Troubleshoot tabs.';
+        : 'Not sure what to do. Try one of the examples, Something wrong? above, or Levels on the Status page.';
       bubble('a', say, el('span', 'meta', 'Simple reader'), notice);
       if (r.kind === 'troubleshoot') openCheck(r.query);
       else if (r.plan) {
         afterApply = null;
-        renderPlan(r.plan, $('#tab-ask'));
+        renderPlan(r.plan, $('#ask-main'));
         $('#plan-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
@@ -1160,7 +1196,7 @@
   function refreshStripsSoon() {
     clearTimeout(stripTimer);
     stripTimer = setTimeout(() => {
-      if (tab === 'levels' && !$('#strips').contains(document.activeElement)) loadStrips();
+      if (tab === 'status' && !$('#strips').contains(document.activeElement)) loadStrips();
     }, 1500);
   }
 
@@ -1178,7 +1214,7 @@
   }
   const loadAlertsSoon = () => { clearTimeout(alertsTimer); alertsTimer = setTimeout(loadAlerts, 1000); };
   $('#alerts-open').addEventListener('click', async () => {
-    showTab('troubleshoot');
+    openPanel('trouble');
     await loadTroubleshoot();
     pickProblem(ts.problems.find(p => p.id === 'scan'));
   });
@@ -1192,7 +1228,7 @@
     if (Date.now() - alertsAt > 5000) { alertsAt = Date.now(); loadAlerts(); }
   });
   events.addEventListener('logged', e => {
-    if (tab === 'levels') refreshStripsSoon();
+    if (tab === 'status') refreshStripsSoon();
     loadAlertsSoon();
     if (tab !== 'history') return;
     const list = $('#changes');
@@ -1200,6 +1236,6 @@
     list.prepend(changeItem(JSON.parse(e.data)));
   });
 
-  showTab('status');
+  showTab('ask');
   loadAlerts();
 })();
