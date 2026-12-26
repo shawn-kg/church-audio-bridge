@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Ask uses the desk's own channel names, and becomes the bridge's main screen: a chat-style conversation with plans inside replies, and the other sections in a side menu.
+**Goal:** Ask uses the desk's own channel names, and becomes the main screen: a chat-style conversation with plans inside replies, Start up and troubleshoot as folding panels on it, Levels merged into Status, and a four-item side menu (Ask, Status, History, Settings).
 
-**Architecture:** Two pull requests. PR 1 (branch `claude/desk-names`, from `main`) feeds the desk's live names to the AI's `get_setup` tool and to the simple reader. PR 2 (branch `claude/ask-at-centre`, rebased on `main` after PR 1 merges; it already holds the design doc) restyles the page: the tab bar becomes a side menu, Ask becomes the default section, and the existing single plan card (`#plan-card`, moved by `renderPlan` to a section's `.plan-anchor`) is moved into the newest reply instead. The server's `/api/ask` response shape stays as it is.
+**Architecture:** Two pull requests. PR 1 (branch `claude/desk-names`, from `main`) feeds the desk's live names to the AI's `get_setup` tool and to the simple reader. PR 2 (branch `claude/ask-at-centre`, rebased on `main` after PR 1 merges; it already holds the design doc) restyles the page: the tab bar becomes a four-item side menu, Start up and Troubleshoot move into folding panels on Ask and Levels into Status, Ask becomes the default section, and the existing single plan card (`#plan-card`, moved by `renderPlan` to a section's `.plan-anchor`) is moved into the newest reply instead. The server's `/api/ask` response shape stays as it is.
 
 **Tech Stack:** Node 20+, plain JavaScript, `node:test`, no npm dependencies; the page is `web/index.html`, `app.js`, `style.css` with no build step.
 
@@ -26,7 +26,7 @@
 2. Two channels with the same desk name ("Vox" on 13 and 14): both channels are meant, and the reply names both numbers. Test in Task 2.
 3. Blank or default desk names ("", "Ch 13", "CH13"): ignored, the stage list answers. Tests in Tasks 1 and 2.
 4. A console offline or not yet read: `get_setup` still answers, `name` is null, `stage_name` filled. Test in Task 1.
-5. On a phone, a reply with a long plan: the PIN box and Apply stay reachable without the type box covering them, and the menu drawer closes after picking. Checked in Task 4/5 by the taste screenshots at 390 wide (add a phone-width step to the check if it doesn't already open Ask with a plan).
+5. On a phone, a reply with a long plan: the PIN box and Apply stay reachable above the fixed type box, and the menu drawer closes after picking. Also: a plan built in an open Start up panel must be seen (scroll to it, fold the panel). Checked in Tasks 4 and 5 by the 390-wide screenshots and the hand checks.
 
 ---
 
@@ -83,45 +83,51 @@
 - [ ] **Step 2:** Use the handoff skill: `docs/status.md` (what changed, verified against the simulator only, what to try at church: ask about a renamed channel by its new name), note in Recent work.
 - [ ] **Step 3:** Push `claude/desk-names`, open the PR "Ask uses the names on the desk". Wait for CI and the owner's merge before Task 4.
 
-## PR 2: Ask as a conversation, sections in a side menu
+## PR 2: Ask as a conversation; four sections
 
 Before Task 4: `git switch claude/ask-at-centre && git rebase main`.
 
-### Task 4: Side menu, Ask first
+### Task 4: Four-item side menu; Status absorbs Levels; Start up and Troubleshoot become panels on Ask
 
 **Files:**
-- Modify: `web/index.html` (header, `nav.tabs`, `#consoles`, `#alerts`, sections)
+- Modify: `web/index.html` (header, `nav.tabs`, `#consoles`, `#alerts`, every `section.panel-tab`)
 - Modify: `web/style.css`
-- Modify: `web/app.js` (`showTab`, start-up tab choice, status rendering into the header)
+- Modify: `web/app.js` (`showTab`, the `showTab('troubleshoot')` calls at ~557 and ~1181, `showTab('status')` at ~1203, status rendering into the header)
+- Modify: `.claude/skills/taste/check.cjs` (open the menu on phones before clicking a `[data-tab]`; screenshot Ask with each panel opened as `ask-startup-<w>.png`, `ask-trouble-<w>.png`)
 - Test: `test/parse.test.js` chips test still finds the chips (update its regex if the markup changes)
 
 **Interfaces:**
-- Produces: menu items keep `data-tab` values `ask`, `status`, `startup`, `levels`, `troubleshoot`, `history`, `setup`; `showTab(t)` unchanged in signature. Order in the menu: Ask, Status, Start up, Levels, Troubleshoot, History, Settings.
-- Produces: `#menu-btn` (phones only) toggling `body.menu-open`; picking a menu item removes it.
+- Produces: menu items `data-tab` = `ask`, `status`, `history`, `setup`, in that order, labelled Ask, Status, History, Settings. `showTab(t)` keeps its signature; `status` loads channels and levels, `ask` loads `loadAskWho`.
+- Produces: `<details id="panel-startup">` (summary "Start up") and `<details id="panel-trouble">` (summary "Something wrong?") inside `#tab-ask`, above the thread, holding today's `#tab-startup` and `#tab-troubleshoot` contents unchanged. Opening one runs `loadStartup()` / `loadTroubleshoot()`. Open state kept in localStorage keys `panel-startup`, `panel-trouble`.
+- Produces: `openPanel(id: 'startup'|'trouble')`: shows Ask, opens the panel, scrolls to it. Replaces every `showTab('troubleshoot')`; `openCheck(query)` uses it; `#alerts-open` uses it.
+- Produces: `#menu-btn` (phones only) toggling `body.menu-open`; picking a menu item or Escape removes it.
 
-- [ ] **Step 1:** Header: title, a one-line console status `#status-line` (per console: dot + label + word from `WORD` in `app.js`, e.g. "FOH Connected · Monitor Not answering"), the existing `#unlock-bar`, and `#menu-btn` ("Menu", hidden at ≥ 820px). Drop the long `.sub` sentence (Ask's empty state explains it). The console cards `#consoles` move inside `#tab-status`. `#alerts` stays above `main`, visible in every section.
-- [ ] **Step 2:** Layout: at ≥ 820px a left column (about 200px) with the menu as a vertical list, main area beside it; below 820px the menu is a drawer over the page, opened by `#menu-btn`, closed by picking an item or Escape. Reuse `.tab` / `.tab.on` colours; 44px rows.
-- [ ] **Step 3:** The page opens on `ask`; on a fresh install with no team PIN it still opens `setup` (keep whatever check does that today, just change the default).
-- [ ] **Step 4:** Run `npm test`, then `node scripts/dev.js` and the taste check (`node .claude/skills/taste/check.cjs http://localhost:8787 taste-out 1234`). Expected: no FAIL; look at the 390 screenshots for every section.
-- [ ] **Step 5: Commit** `git commit -m "Ask first, the other sections in a side menu"`.
+- [ ] **Step 1:** Header: title, `#status-line` (per console: dot + label + word from `WORD` in `app.js`), the existing `#unlock-bar`, `#menu-btn` ("Menu", hidden at ≥ 820px). Drop the long `.sub` sentence. `#consoles` moves to the top of `#tab-status`; `#alerts` stays above `main`, visible in every section, its button text "Check it".
+- [ ] **Step 2:** `#tab-status`: console cards, today's channel table, then today's `#tab-levels` contents under an `<h2>Levels</h2>`. Delete the empty `#tab-levels`, `#tab-startup`, `#tab-troubleshoot` sections.
+- [ ] **Step 3:** The two `<details>` panels in `#tab-ask`, folded by default, 44px summaries, open state remembered.
+- [ ] **Step 4:** Layout: at ≥ 820px a left column (about 200px) with the menu as a vertical list; below 820px a drawer opened by `#menu-btn`. Reuse `.tab` / `.tab.on`.
+- [ ] **Step 5:** The page opens on `ask`; with `status.needsSetup` it still opens `setup`.
+- [ ] **Step 6:** Update `check.cjs` as listed above. Run `npm test`, `node scripts/dev.js`, and `node .claude/skills/taste/check.cjs http://localhost:8787 taste-out 1234`. Expected: no FAIL. Look at the 390 screenshots. By hand: every Start up button, the Waves checks, a scene recall plan, each troubleshoot problem, a Levels fader move and apply all still work.
+- [ ] **Step 7: Commit** `git commit -m "Four sections: Ask with Start up and troubleshoot panels, Status with Levels"`.
 
 ### Task 5: Every reply is a message, plans inside them
 
 **Files:**
 - Modify: `web/index.html` (`#tab-ask`: remove `#ask-reply` lists and `#ask-msg`; thread, empty state, fixed type box)
-- Modify: `web/app.js` (the `/* ask */` block, `renderPlan`, the apply handler, `showResult`)
+- Modify: `web/app.js` (the `/* ask */` block, `renderPlan`, the apply handler, `showResult`, the places Start up, the Scenes card and the troubleshoot fix call `renderPlan`)
 - Modify: `web/style.css` (`.bubble`, thread, sticky form)
 
 **Interfaces:**
-- Consumes: `/api/ask` response as today (`kind`, `answer`, `understood`, `notUnderstood`, `refused`, `alreadySo`, `plan`, `query`, `by`, `notice`, `conversation`, `looked`, `replacedPlans`).
+- Consumes: `/api/ask` response as today (`kind`, `answer`, `understood`, `notUnderstood`, `refused`, `alreadySo`, `plan`, `query`, `by`, `notice`, `conversation`, `looked`, `replacedPlans`); `openPanel` from Task 4.
 - Produces: `bubble(cls, text, ...extra) -> HTMLElement` keeps its signature; replies get a `.plan-anchor` child when they carry a plan.
-- Produces: `renderPlan(p, container)` where `container` is any element holding a `.plan-anchor` (a section, or a reply bubble). When the plan card leaves a reply bubble for a newer one, the old bubble gets the line "Replaced by a newer plan below."
+- Produces: `planReply(p, from: string, say: string)`: adds a reply bubble (meta line `from`, text `say`) to the thread, calls `renderPlan(p, bubble)`, scrolls to it. Start up uses it with `from` "Start up" and say `"<plan title>: here's the plan. Nothing has changed yet."`, the Scenes card with "Scenes", the troubleshoot fix with "Something wrong?"; each then folds its panel.
+- Produces: `renderPlan(p, container)` where `container` is any element holding a `.plan-anchor`. When the plan card leaves a reply bubble for a newer one, the old bubble gets "Replaced by a newer plan below." Levels on Status keeps calling it with its section.
 
-- [ ] **Step 1:** Thread layout: your messages right, replies left, newest at the bottom; the form is fixed at the bottom of the Ask section with the textarea and one primary "Send" button; Enter sends, Shift+Enter is a new line. Empty state (shown when the thread is empty): one sentence on what Ask can do and that nothing changes until a plan is applied with the PIN, the existing `#ask-who` line, and the example chips. Tapping a chip sends it.
-- [ ] **Step 2:** On send: add your bubble at once and a reply bubble "Looking at the consoles…" that is replaced by the answer. Errors (wrong PIN, 429, network) replace the placeholder as a reply with the error text and what to do. The thread scrolls to the newest message.
-- [ ] **Step 3:** Simple-reader replies become one bubble: the sentence the code shows today (`say`), then short lists headed "Understood", "Not understood", "Already so" only when non-empty. `kind: 'troubleshoot'` gets an "Open the check" button calling `openCheck(r.query)` instead of jumping straight away. The muted meta line names who answered (`Simple reader`, or the provider name, plus "looked at the consoles N times").
-- [ ] **Step 4:** A reply with `plan` calls `renderPlan(r.plan, replyBubble)`. After Apply, `showResult` output (`#result-card`, with Undo) appears as the next reply in the thread when the plan was in the thread; other sections keep today's behaviour. "New conversation" sits at the top of the thread and clears it (as `#ask-new` does today) and shows the empty state.
-- [ ] **Step 5:** Run `npm test`, dev server, taste check. By hand at 390 wide: ask "mute the kick", see the plan inside the reply, enter PIN `1234`, apply, see the result and Undo as the next reply, press Undo. Expected: no FAIL; PIN box reachable above the fixed type box.
+- [ ] **Step 1:** Thread: your messages right, replies left, newest at the bottom; form fixed at the bottom of Ask with the textarea and one primary "Send"; Enter sends, Shift+Enter new line. Empty state: the sentence from the spec, `#ask-who`, the chips; tapping a chip sends it.
+- [ ] **Step 2:** On send: your bubble at once and a "Looking at the consoles…" reply, replaced by the answer. Errors (wrong PIN, 429, network) replace it with the error text and what to do. Scroll to the newest message.
+- [ ] **Step 3:** Simple-reader replies become one bubble: today's `say` sentence, then "Understood", "Not understood", "Already so" lists only when non-empty. `kind: 'troubleshoot'` gets an "Open the check" button calling `openCheck(r.query)`. Meta line: `Simple reader`, or the provider name plus "looked at the consoles N times".
+- [ ] **Step 4:** Typed answers with `plan`, Start up, the Scenes card and the troubleshoot fix all go through `planReply`. After Apply, the `#result-card` (with Undo) appears as the next reply when the plan was in the thread. "New conversation" at the top of the thread clears it and shows the empty state.
+- [ ] **Step 5:** Run `npm test`, dev server, taste check. By hand at 390 wide: "mute the kick" → plan in the reply → PIN `1234` → Apply → result and Undo as next reply → Undo. Start up English → Build the plan → plan appears in the thread, panel folds. Expected: no FAIL; PIN box reachable above the fixed type box.
 - [ ] **Step 6: Commit** `git commit -m "Ask is a conversation, with each plan inside its reply"`.
 
 ### Task 6: Keep the thread across a reload
@@ -130,15 +136,15 @@ Before Task 4: `git switch claude/ask-at-centre && git rebase main`.
 - Modify: `web/app.js`
 
 **Interfaces:**
-- Produces: sessionStorage key `ask-thread`: `{ conversation: string|null, messages: Array<{ who: 'q'|'a', text: string, meta?: string }> }`, at most the last 40 messages.
+- Produces: sessionStorage key `ask-thread`: `{ conversation: string|null, messages: Array<{ who: 'q'|'a', text: string, meta?: string, hadPlan?: boolean }> }`, at most the last 40 messages.
 
-- [ ] **Step 1:** Save after each message; on load, rebuild the bubbles from it and keep `conversation`. Plans are not restored: a restored reply that had a plan shows "This plan was not kept after the page reloaded. Ask again to see it." "New conversation" clears the key.
+- [ ] **Step 1:** Save after each message; on load rebuild the bubbles and keep `conversation`. A restored reply with `hadPlan` shows "This plan was not kept after the page reloaded. Ask again to see it." "New conversation" clears the key.
 - [ ] **Step 2:** If the server answers with a different `conversation` id (its 15 minutes ran out), keep the visible thread and use the new id.
-- [ ] **Step 3:** Run `npm test`; by hand: ask two things, reload, see both; press New conversation, reload, see the empty state.
+- [ ] **Step 3:** Run `npm test`; by hand: ask two things, reload, see both; New conversation, reload, empty state.
 - [ ] **Step 4: Commit** `git commit -m "Ask keeps the conversation when the page reloads"`.
 
 ### Task 7: Hand off and open PR 2
 
 - [ ] **Step 1:** Run the taste skill fully and look at every phone screenshot; fix FAILs and cheap NOTEs.
-- [ ] **Step 2:** Handoff skill: `docs/status.md` (simulator only; at church try Ask on a phone at the desk), `docs/roadmap.md` (Ask at the centre: first step done, the page now opens on Ask; flows still waiting on their decision), `docs/design.md` if it describes the tabs, the README's page description, `CLAUDE.md`'s first line list of sections.
-- [ ] **Step 3:** Push `claude/ask-at-centre`, open the PR "Ask as a conversation, with a side menu", attach phone screenshots.
+- [ ] **Step 2:** Handoff skill: `docs/status.md` (simulator only; at church try Ask, both panels and Levels on a phone at the desk), `docs/roadmap.md` (Ask at the centre: the page is now Ask, Status, History, Settings; Start up and troubleshoot are panels on Ask; Levels is on Status; flows still wait on their decision), `docs/design.md` and `docs/church-setup.md` wherever they name the old tabs, the README's page description, `CLAUDE.md`'s first line list of sections.
+- [ ] **Step 3:** Push `claude/ask-at-centre`, open the PR "Ask as a conversation; four sections", attach phone screenshots.
