@@ -9,7 +9,7 @@ _Read this first in every session; update it in every pull request. Newest entri
 - The repo is public. `main` is protected by the "Protect Main" ruleset: pull request required, five CI checks required.
 - **Ask uses the names on the desk** (2026-12-26, simulator only): the AI's setup lookup gives each channel's scribble-strip name first and the stage list's name only as `stage_name`; the simple reader finds channels by their desk names ("mute Alexa" after renaming ch 13). At church Ask had said the red mic was "Red" while the strip said something else.
 - **The page is now four sections** (2026-12-26, simulator only): a side menu (a Menu button on phones) with **Ask, Status, History, Settings**. Ask opens first and is a conversation: every reply is a message, a plan sits inside its reply with PIN and Apply, the result and Undo come back as the next message, and the conversation survives a reload (plans don't). Start up and Something wrong? (the old Troubleshoot) are folding panels above the conversation; plans built there go into the conversation. Status has the console cards, the channel list (folded by default) and Levels with its faders. The header always shows both consoles and the lock state. Design `docs/superpowers/specs/2026-12-26-ask-at-centre-design.md`, plan `docs/superpowers/plans/2026-12-26-ask-at-centre.md`.
-- 118 tests pass locally on Node 22 (CI runs Node 20 and 22 on Linux, Node 22 on macOS).
+- 119 tests pass locally on Node 22 (CI runs Node 20 and 22 on Linux, Node 22 on macOS).
 
 ## Church test fixes (2026-12-21), to try at church
 
@@ -35,12 +35,13 @@ At church next time:
 
 ## Next
 
-1. **Church test again** (owner, at church): the new page on a phone at the desk (Ask, both panels, Levels on Status, the Menu button), the fixes above, plus what wasn't reached last time:
+1. **Carry on going through the roadmap with the owner** (`docs/roadmap.md`, "Going through the roadmap"): start at 2, linking channels, where the owner is choosing what happens when the desk's link preferences would copy EQ or dynamics. Then scenes with routing, processing, flows and the small items, each with how it fits Ask and its panels. Waves is decided: the Stream Deck button does it all.
+2. **Church test again** (owner, at church): the new page on a phone at the desk (Ask, both panels, Levels on Status, the Menu button), the fixes above, plus what wasn't reached last time:
    - moving a fader and pressing a mute on each desk shows on the page within a few seconds (the monitor desk is on Wi-Fi);
    - the bridge reports SuperRack as running when it's open (it looks for a process named "SuperRack Performer");
    - the Waves button in Settings points at the right Stream Deck button, and whether that button opens SuperRack itself.
-2. Waves from Ask, including opening SuperRack if it isn't running (`docs/roadmap.md`, feature 1). One pull request.
-3. Then the roadmap's order, each needing its decision first: linking channels, scenes with routing, processing, Ask at the centre with flows.
+3. Waves from Ask (`docs/roadmap.md`, feature 1): an always-visible Turn on Waves button in Start up (the owner couldn't find today's, which only appears after ticking Use Waves) and the phrase in Ask; the Stream Deck button opens SuperRack. One pull request.
+4. Then the roadmap's order, each needing its decision first: linking channels, scenes with routing, processing, Ask at the centre with flows.
 
 Also at church: set up the weekly summary email (`docs/church-setup.md`, Weekly summary email) and check the test email arrives. It has only been tested against a fake mail server.
 
@@ -50,7 +51,8 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
-| 2026-12-26 | The page is four sections (Ask, Status, History, Settings): Ask is a conversation with plans inside replies, Start up and Something wrong? fold above it, Levels is on Status | this PR |
+| 2026-12-26 | Roadmap gone through for the new page as far as Waves (decided: the Stream Deck button opens SuperRack); linking's question recorded | this PR |
+| 2026-12-26 | The page is four sections (Ask, Status, History, Settings): Ask is a conversation with plans inside replies, Start up and Something wrong? fold above it, Levels is on Status | shawn-kg/church-audio-bridge#8 |
 | 2026-12-26 | Ask uses the desk's channel names (AI setup lookup and the simple reader); design and plan for Ask as a conversation with four sections | shawn-kg/church-audio-bridge#7 |
 | 2026-12-21 | Church test fixes: Gemini thought signatures, current default models and self-healing model choice, several renames and "what's in X's mix" in the simple reader, read-back retries, desk names on Levels, Companion errors and Test button | shawn-kg/church-audio-bridge#6 |
 | 2026-12-19 | The installer keeps settings and history in `~/Library/Application Support/church-audio-bridge`, outside the app folder; install and update with git. CI installs, updates and uninstalls on macOS | shawn-kg/church-audio-bridge#5 |
