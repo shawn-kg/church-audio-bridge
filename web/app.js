@@ -371,7 +371,6 @@
   // Called after a plan is applied (Levels uses it to clear its pending moves).
   let afterApply = null;
 
-  /** Show a plan where `section` has its .plan-anchor. The plan, result and recently-applied cards are shared. */
   /** Before the shared result card moves on, leave a copy of it in its message (Undo stays in Recently applied). */
   function freezeResult() {
     const rc = $('#result-card');
@@ -382,6 +381,7 @@
     copy.querySelector('.row-btns')?.remove();
     rc.before(copy);
   }
+  /** Show a plan where `section` (a section, or a reply in the conversation) has its .plan-anchor. */
   function renderPlan(p, section) {
     freezeResult();
     const card = $('#plan-card');
@@ -389,8 +389,9 @@
     if (old && old !== section && !card.hidden) old.append(el('p', 'note', 'Replaced by a newer plan.'));
     plan = p;
     // In the conversation the plan sits inside its reply; "Recently applied" stays where it was.
+    // "Recently applied" stays under Start up, where Undo is looked for.
     if (section.classList.contains('bubble')) section.querySelector('.plan-anchor').before(card);
-    else section.querySelector('.plan-anchor').before(card, $('#result-card'), $('#applied-card'));
+    else section.querySelector('.plan-anchor').before(card, $('#result-card'));
     loadApplied();
     $('#result-card').hidden = true;
     $('#plan-card').hidden = false;
@@ -466,8 +467,8 @@
       plan = null;
       if (inThread) {
         freezeResult();
-        const d = bubble('a', null, el('div', 'plan-anchor'));
-        d.querySelector('.plan-anchor').before($('#result-card'));
+        const d = bubble('a', null, el('div', 'result-anchor'));
+        d.querySelector('.result-anchor').before($('#result-card'));
       }
       showResult(r);
       if (inThread) toNewest($('#result-card'));
@@ -480,7 +481,7 @@
     $('#result-card').hidden = false;
     const u = $('#result-undo');
     u.hidden = !r.undoId;
-    u.onclick = async () => { await undo(r.undoId); u.hidden = true; };
+    u.onclick = async () => { if (await undo(r.undoId)) u.hidden = true; };
     const failed = r.results.filter(x => !x.landed);
     const sum = $('#result-summary');
     sum.className = 'verdict ' + (failed.length ? 'problem' : 'fine');
@@ -517,9 +518,13 @@
     }
   }
 
+  /** Undo an applied change. Resolves true once the undo went through. */
   async function undo(id) {
-    const confirmLive = !!startup?.lock?.on;
-    if (confirmLive && !confirm('The service is on. Have you checked this undo with whoever is at the desk?')) return;
+    // The lock is read fresh: Start up (where it's shown) may never have been opened.
+    let lock = startup?.lock;
+    try { lock = (await api('/api/startup')).lock; } catch { /* offline: use what we had */ }
+    const confirmLive = !!lock?.on;
+    if (confirmLive && !confirm('The service is on. Have you checked this undo with whoever is at the desk?')) return false;
     try {
       const r = await act(`/api/applied/${id}/undo`, { confirmLive });
       const notes = r.results.filter(x => x.action && x.why).map(x => `\n• ${x.why}`).join('');
@@ -532,7 +537,8 @@
       alert(`${head}${bits.length ? ` ${bits.join(', ')}.` : ''}${notes}`);
       loadApplied();
       loadScenes();
-    } catch (e) { alert(e.message); }
+      return true;
+    } catch (e) { alert(e.message); return false; }
   }
 
   /* ---------- troubleshooting ---------- */
@@ -795,7 +801,8 @@
       who: b.classList.contains('q') ? 'q' : 'a',
       text: b.querySelector(':scope > .text')?.textContent || b.querySelector('.verdict')?.textContent || '',
       meta: b.querySelector(':scope > .meta')?.textContent || undefined,
-      hadPlan: !!b.querySelector(':scope > .plan-anchor') || undefined
+      // Only a plan still waiting to be applied is worth asking for again.
+      hadPlan: (b.contains($('#plan-card')) && !$('#plan-card').hidden) || undefined
     })).filter(m => m.text).slice(-40);
     try { sessionStorage.setItem(KEEP, JSON.stringify({ conversation, messages })); } catch { /* private mode: just don't keep it */ }
   }
@@ -830,12 +837,14 @@
   $('#ask-form').addEventListener('submit', async e => {
     e.preventDefault();
     const f = e.target;
+    const submit = f.querySelector('button[type=submit]');
+    // Enter while a reply is on its way waits for it: one question at a time.
+    if (submit.disabled) return;
     const text = f.text.value.trim();
     if (!text) return;
     f.text.value = '';
     bubble('q', text);
     const reply = bubble('a pending', 'Looking at the consoles… (this can take up to a minute)');
-    const submit = f.querySelector('button[type=submit]');
     submit.disabled = true;
     try {
       const r = await act('/api/ask', { text, conversation });
