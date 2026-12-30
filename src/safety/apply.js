@@ -13,6 +13,9 @@
 //     copies the backup back; a save into an empty slot is left for a person to delete.
 import { quantize } from '../x32/law.js';
 import { recallUndoType } from './rules.js';
+import { linkPath, prefPath, linkName, checkLink, LINK_PREFS } from '../link.js';
+import { channelSettings, describe } from '../x32/params.js';
+import { channelInput } from '../x32/patch.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -39,6 +42,36 @@ export async function readUntil(client, path, want, { tries = 3, gapMs = 300 } =
   // The console's own change report may have come in meanwhile.
   const mirrored = client.get(path);
   return same(mirrored, want) ? mirrored : got;
+}
+
+// Exact, unlike same(): both sides of the comparison came from the desk.
+const equal = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-5 : same(a, b));
+
+/** Read many settings, 16 at a time, asking up to four times for any that don't answer. */
+async function readMany(client, paths) {
+  const got = new Map();
+  for (let pass = 0; pass < 4; pass++) {
+    const missing = paths.filter(p => !got.has(p));
+    for (let i = 0; i < missing.length; i += 16) {
+      await Promise.all(missing.slice(i, i + 16).map(async p => {
+        const v = await client.readBack(p, client.linkTiming?.readMs ?? 1000);
+        if (v !== undefined) got.set(p, v);
+      }));
+    }
+    if (got.size === paths.length) break;
+  }
+  return got;
+}
+
+/** The settings of both channels of a pair, with each channel's preamp where this console owns it. */
+function pairSettings(client, cid, odd) {
+  const side = ch => {
+    const list = channelSettings(ch).map(s => ({ ...s, ch }));
+    const h = cid === 'foh' ? channelInput(client, ch).headamp : null;
+    if (h != null) list.push({ path: `/headamp/${pad(h)}/gain`, type: 'f', group: 'hadly', ch }, { path: `/headamp/${pad(h)}/phantom`, type: 'i', group: 'other', watch: true, ch });
+    return list;
+  };
+  return [side(odd), side(odd + 1)];
 }
 
 export class Applier {
@@ -72,7 +105,7 @@ export class Applier {
     const results = [];
     for (const c0 of changes) {
       if (c0.action) {
-        results.push(await this._scene(c0, record));
+        results.push(c0.action === 'chLink' ? await this._link(c0, record) : await this._scene(c0, record));
         continue;
       }
       // Round to a step the console holds, so the read-back compares like with like.
@@ -90,6 +123,102 @@ export class Applier {
     // catches up even if the desk was slow to answer.
     for (const r of results) if (!r.landed && !r.action) this._recheck(r.console, r.path);
     return { undoId: id, results, landed: results.every(r => r.landed) };
+  }
+
+  /** Link or unlink two channels. Linking saves both first; nothing is sent unless all of it was read. */
+  async _link(c, record) {
+    const client = this._client(c.console);
+    const entry = { console: c.console, action: 'chLink', ch: c.ch, on: c.on, prefs: c.prefs, what: c.what };
+    const p = linkPath(c.ch);
+    const settle = () => new Promise(r => setTimeout(r, client.linkTiming?.settleMs ?? 500));
+    if (!c.on) {
+      record.changes.push(entry);
+      this._save(record);
+      client.write(p, 'i', 0);
+      return { ...c, what: c.done ?? c.what, landed: (await readUntil(client, p, 0)) === 0, detail: 'Unlinked. Both channels keep their settings.' };
+    }
+    // The desk's answer now, not the bridge's copy: this decides what gets overwritten.
+    const fresh = await readMany(client, LINK_PREFS.map(prefPath));
+    if (LINK_PREFS.some(k => fresh.get(prefPath(k)) !== c.prefs[k])) throw new Error("The desk's link preferences aren't what the plan was made for. Nothing was changed. Ask again.");
+    const [odd, even] = pairSettings(client, c.console, c.ch);
+    const all = [...odd, ...even];
+    const paths = [...new Set(all.map(s => s.path))];
+    const before = await readMany(client, paths);
+    const lost = paths.filter(x => !before.has(x));
+    if (lost.length) throw new Error(`The bridge couldn't read ${lost.length} of the two channels' settings (${lost[0]}${lost.length > 1 ? ' and others' : ''}), so Undo couldn't have put them back. Nothing was changed.`);
+    const ok = checkLink(c, x => client.get(x));
+    if (!ok.ok) throw new Error(`${ok.reason} Nothing was changed.`);
+    entry.saved = all.map(s => ({ path: s.path, type: s.type, ...(s.watch ? { watch: true } : {}), from: before.get(s.path) }));
+    record.changes.push(entry);
+    this._save(record);
+    client.tagChanges('channels linked by the bridge', 10000);
+    client.write(p, 'i', 1);
+    const landed = (await readUntil(client, p, 1)) === 1;
+    // Which settings the preferences say should match by now, side by side.
+    const pairs = even.map(s => [odd.find(o => o.path.replace(/^\/(ch|headamp)\/\d+/, '$1') === s.path.replace(/^\/(ch|headamp)\/\d+/, '$1')), s])
+      .filter(([o, s]) => o && c.prefs[s.group]);
+    let after;
+    let off;
+    for (let i = 0; i < 3; i++) {
+      await settle();
+      after = await readMany(client, paths);
+      off = pairs.filter(([o, s]) => !equal(after.get(o.path), after.get(s.path)));
+      if (!off.length) break;
+    }
+    for (const s of entry.saved) s.to = after.get(s.path);
+    this._save(record);
+    const changed = entry.saved.filter(s => !equal(s.from, s.to)).length;
+    const name = ch => linkName(x => client.get(x), ch);
+    const count = `${changed} setting${changed === 1 ? '' : 's'} changed`;
+    const detail = off.length
+      ? `Linked, but the two channels don't match: ${[...new Set(off.map(([, s]) => describe(s.path, x => client.get(x))))].slice(0, 4).join(', ')}${off.length > 4 ? ' and more' : ''}. ${count}. Check them at the desk, or Undo.`
+      : `Linked. ${pairs.length ? `${name(c.ch + 1)} now matches ${name(c.ch)}` : 'Nothing was copied'}: ${count}.`;
+    return { ...c, what: c.done ?? c.what, landed, detail, ...(off.length ? { mismatch: true } : {}) };
+  }
+
+  /** Undo a link: unlink, then put back what it changed. Undo an unlink: link again. */
+  async _undoLink(c) {
+    const client = this._client(c.console);
+    const p = linkPath(c.ch);
+    const get = x => client.get(x);
+    const line = (status, why) => ({ console: c.console, path: p, what: describe(p, get), status, ...(why ? { why } : {}) });
+    const want = c.on ? 0 : 1;
+    const now = await client.readBack(p);
+    if (!c.on && now !== want) {
+      await readMany(client, LINK_PREFS.map(prefPath));
+      const ok = checkLink({ console: c.console, ch: c.ch, on: 1, prefs: Object.fromEntries(LINK_PREFS.map(k => [k, get(prefPath(k))])) }, get);
+      if (!ok.ok) return [line('failed', ok.reason)];
+    }
+    if (now !== want) {
+      client.tagChanges('channel link undone by the bridge', 10000);
+      client.write(p, 'i', want);
+      // Still linked, every value put back would land on both channels: stop here.
+      if ((await readUntil(client, p, want)) !== want) return [line('failed', `The desk didn't confirm that channels ${c.ch} and ${c.ch + 1} are ${want ? 'linked' : 'unlinked'}.`)];
+    }
+    const out = [line(now === want ? 'already' : 'restored')];
+    if (!c.on) return out;
+    const mine = new Set([...channelSettings(c.ch), ...channelSettings(c.ch + 1)].map(s => s.path));
+    const saved = c.saved.filter(s => mine.has(s.path) || /^\/headamp\/\d{3}\/(gain|phantom)$/.test(s.path));
+    const held = await readMany(client, saved.map(s => s.path));
+    const left = [];
+    for (const s of saved) {
+      const v = held.get(s.path);
+      const item = { console: c.console, path: s.path, what: describe(s.path, get) };
+      if (v !== undefined && equal(v, s.from)) { if (!equal(s.from, s.to)) out.push({ ...item, status: 'already' }); continue; }
+      if (v === undefined) { out.push({ ...item, status: 'failed' }); continue; }
+      if (s.watch) { left.push(`${item.what} (never changed by the bridge)`); out.push({ ...item, status: 'skipped' }); continue; }
+      if (!equal(v, s.to)) { left.push(item.what); out.push({ ...item, status: 'skipped' }); continue; }
+      client.write(s.path, s.type, s.from);
+      out.push({ ...item, status: equal(await readUntil(client, s.path, s.from), s.from) ? 'restored' : 'failed' });
+    }
+    if (left.length) out.push({ console: c.console, action: 'chLink', status: 'kept', why: `Not as it was before the link, and left alone: ${[...new Set(left)].join(', ')}.` });
+    return out;
+  }
+
+  /** What a person has to agree to before this Undo, beyond the PIN: undoing an unlink links again. */
+  undoNeeds(id) {
+    const c = this.load(id).changes.find(x => x.action === 'chLink' && !x.on);
+    return c ? `Undo will link channels ${c.ch} and ${c.ch + 1} again, and channel ${c.ch + 1}'s settings will be replaced to match channel ${c.ch}.` : null;
   }
 
   async _scene(c, record) {
@@ -153,6 +282,7 @@ export class Applier {
     if (record.undone) throw new Error('That change was already undone.');
     const results = [];
     for (const c of [...record.changes].reverse()) {
+      if (c.action === 'chLink') { results.push(...await this._undoLink(c)); continue; }
       if (c.action) { results.push(await this._undoScene(c)); continue; }
       const client = this._client(c.console);
       if (c.from === undefined) { results.push({ ...c, status: 'skipped', why: 'Its earlier value was never read.' }); continue; }

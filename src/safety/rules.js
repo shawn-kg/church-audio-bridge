@@ -9,6 +9,7 @@
 // is at the desk" tick box (see serviceGate in server.js).
 import { faderToDb, dbToFader } from '../x32/law.js';
 import { limitsFor } from './limits.js';
+import { checkLink, linkPath } from '../link.js';
 
 const SILENT_DB = -60; // a level at or below this counts as off, so bringing it back isn't a "raise"
 
@@ -102,12 +103,14 @@ export function recallUndoType(cid, path) {
  * @param {(headamp: number) => number[]} [ctx.phantomChannels]  channels a preamp feeds, from the patch
  * @returns {{ok: boolean, type?: string, kind?: string, reason?: string, needsConfirm?: boolean}}
  */
-export function check(change, { current, serviceLock = false, limits, phantomChannels, sceneHas, backedUp } = {}) {
+export function check(change, { current, serviceLock = false, limits, phantomChannels, sceneHas, backedUp, get } = {}) {
   if (change.console !== 'foh' && change.console !== 'mon') return { ok: false, reason: 'Unknown console.' };
   const lim = limits || limitsFor(undefined, change.console);
+  if (change.action === 'chLink') return checkLink(change, get || (() => undefined));
   if (change.action) return checkScene(change, { sceneHas, backedUp, limits: lim });
   // The monitor X32's channel 7 is the booth talkback: nothing in the bridge changes it.
   if (change.console === 'mon' && /^\/ch\/07\//.test(change.path)) return { ok: false, reason: "The monitor X32's channel 7 is the booth talkback; the bridge never changes it." };
+  if (change.console === 'mon' && /^\/ch\/08\//.test(change.path) && get?.(linkPath(7)) === 1) return { ok: false, reason: "On the monitor X32, channel 8 is linked with channel 7, the booth talkback, so changing it would move both. Unlink them at the desk first." };
   const rule = ALLOWED.find(r => r.re.test(change.path));
   if (!rule) return { ok: false, reason: `${change.path} isn't on the list of settings the bridge may change.` };
   const type = rule.type || (change.path.endsWith('/on') ? 'i' : 'f');
@@ -159,7 +162,10 @@ export function checkPlan(changes, currentOf, { serviceLock = false, limitsOf, p
   const backedUp = { foh: new Set(), mon: new Set() };
   const sceneHas = cid => n => filled.has(`${cid}|${n}`) ? 1 : currentOf(cid, `/-show/showfile/scene/${String(n).padStart(3, '0')}/hasdata`);
   for (const c of changes) {
+    // The desk copies settings by itself when it links, so a link can't share a plan with changes it might overwrite.
+    if (c.action === 'chLink' && changes.length > 1) { refused.push({ ...c, reason: 'Linking channels has to be a plan on its own.' }); continue; }
     const r = check(c, {
+      get: p => currentOf(c.console, p),
       current: c.path ? currentOf(c.console, c.path) : undefined,
       serviceLock,
       limits: limitsOf?.(c.console),

@@ -661,10 +661,14 @@ export function createServer(ctx) {
           if (!r.ok) return ask(r.error);
           return send(res, 200, { ...out, kind: 'changes', plan, refused: plan ? [] : r.result.refused });
         }
-        if (p.kind !== 'changes') return send(res, 200, out);
+        if (p.kind !== 'changes' && p.kind !== 'link') return send(res, 200, out);
         let plan = null;
         const tc = toolCtx();
-        const r = runTool('propose_changes', p.input, { ...tc, propose: setup => (plan = tc.propose(setup)) });
+        const [tool, input] = p.kind === 'link'
+          ? ['propose_link', { console: p.console, channels: p.channels, action: p.on ? 'link' : 'unlink' }]
+          : ['propose_changes', p.input];
+        out.kind = 'changes';
+        const r = runTool(tool, input, { ...tc, propose: setup => (plan = tc.propose(setup)) });
         if (!r.ok) return send(res, 200, { ...out, kind: 'unknown', notUnderstood: [...out.notUnderstood, r.error] });
         return send(res, 200, { ...out, plan, refused: plan ? [] : r.result.refused, alreadySo: r.result.already_so });
       }
@@ -695,6 +699,8 @@ export function createServer(ctx) {
         const body = await readJson(req);
         if (!authorized(req, body)) return denied(res);
         if (lockState().on && body.confirmLive !== true) return send(res, 403, { error: 'The service is on: confirm you checked with whoever is at the desk before undoing.' });
+        const needs = ctx.applier.undoNeeds(m[1]);
+        if (needs && body.confirmLink !== true) return send(res, 409, { error: needs, confirmLink: true });
         return send(res, 200, await ctx.applier.undo(m[1], 'team PIN'));
       }
 
