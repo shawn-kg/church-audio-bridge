@@ -23,6 +23,21 @@ export const SILENT_DB = -60; // a fader or send at or below this counts as off
 export const isOnline = c => !!c && c.status === 'online';
 export const CONSOLE_LABEL = { foh: 'FOH X32', mon: 'monitor X32' };
 
+/**
+ * The buses that carry a channel on to main L/R (its subgroups). A send set to "subgroup" on the
+ * desk is only on or off: it has no level of its own, so its level isn't looked at.
+ */
+export function subgroupsOf(c, ch) {
+  const out = [];
+  for (let b = 1; b <= 16; b++) {
+    const send = `/ch/${two(ch)}/mix/${two(b)}`;
+    if (!c.get(`/bus/${two(b)}/mix/st`) || !c.get(`${send}/on`)) continue;
+    const tap = c.get(`/ch/${two(ch)}/mix/${two(b % 2 ? b : b - 1)}/type`);
+    if (TAPS[tap] === 'subgroup' || faderToDb(c.get(`${send}/level`) ?? 0) > SILENT_DB) out.push(b);
+  }
+  return out;
+}
+
 export const step = (stage, title, status, detail, fix, change) => ({ stage, title, status, detail, ...(fix ? { fix } : {}), ...(change ? { change } : {}) });
 // "Channel 13" -> "channel 13", but "DCA 3 (Keys)" and "Main L/R" keep their capitals where they matter.
 export const lowerFirst = t => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
@@ -346,10 +361,7 @@ export function walk(consoles, q) {
     steps.push(...k.groups(p));
     // The channel reaches the main mix directly, or through subgroups (buses that feed main).
     const direct = c.get(`${p}/mix/st`);
-    const subgroups = [];
-    for (let b = 1; b <= 16; b++) {
-      if (c.get(`/bus/${two(b)}/mix/st`) && c.get(`${p}/mix/${two(b)}/on`) && faderToDb(c.get(`${p}/mix/${two(b)}/level`) ?? 0) > SILENT_DB) subgroups.push(b);
-    }
+    const subgroups = subgroupsOf(c, ch);
     if (direct) steps.push(step('route', 'Route to the main mix', 'ok', 'The channel goes straight to main L/R.'));
     for (const b of subgroups) {
       const bl = k.stripName('bus', b);

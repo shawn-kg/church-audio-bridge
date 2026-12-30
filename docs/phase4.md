@@ -52,8 +52,8 @@ Phase 4 lets someone type what they want or what's wrong ("Blue can't hear herse
 | Tool | Kind | What it returns |
 | --- | --- | --- |
 | `get_status` | Read | Both consoles connected and read, the lock, each console's safety limits |
-| `get_setup` | Read | The church's channels (and which need 48V), in-ears, wedges, matrices, P16s and the link between the consoles |
-| `get_channels` | Read | Per channel: source, the preamp feeding it (or "on the FOH X32" over AES50), gain, 48V, mute, fader, DCAs, mute groups, gate, compressor, insert |
+| `get_setup` | Read | The church's channels (and which need 48V), in-ears, wedges, matrices, P16s, the link between the consoles, and each desk's named aux ins, buses, DCAs and matrices |
+| `get_channels` | Read | Per channel: source, the preamp feeding it (or "on the FOH X32" over AES50), gain, 48V, mute, fader, DCAs, mute groups, gate, compressor, insert, and `main_route`: how it reaches main L/R (direct, or which subgroups). Over 12 channels it's a short form, so the last channels aren't cut off |
 | `get_mix` | Read | One bus: every send (on, level, tap point), the master, its DCAs and mute groups, which outputs carry it, stereo pair |
 | `get_routing` | Read | Input blocks, user ins, AES50 A/B, what plays on each XLR output, what each P16 channel carries and its tap point |
 | `get_meters` | Read | Levels in dBFS (asks the console for meters for 30 seconds) |

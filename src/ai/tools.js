@@ -15,7 +15,7 @@ import { describe, dcaList, muteGroupList, formatValue, COLORS } from '../x32/pa
 import { sceneList, sceneChanges } from '../scenes.js';
 import { NAME_OK } from '../safety/rules.js';
 import { channelInput, aes50Slot, physicalOut, IN_BLOCKS, OUT_BLOCKS, OUT_POS, TAPS, insertName, gateThrDb, dynThrDb, blockPlace, outSrcName } from '../x32/patch.js';
-import { walk, p16Source, isOnline, CONSOLE_LABEL } from '../diagnose/path.js';
+import { walk, p16Source, isOnline, subgroupsOf, CONSOLE_LABEL } from '../diagnose/path.js';
 import { diagnose, PROBLEMS } from '../troubleshoot.js';
 import { CHANNELS, IN_EARS, WEDGES, MATRICES, P16S, AES50_LINK, P16_CONSOLE } from '../knowledge/setup.js';
 import { busLinks } from '../levels.js';
@@ -43,13 +43,13 @@ export const TOOLS = [
   {
     name: 'get_setup',
     kind: 'read',
-    description: "The church's setup: what is on each input channel, whose in-ear is which monitor bus, the wedges, matrices, P16s, and how the consoles are linked. Use it to turn names (\"Red\", \"keys\", \"Joji's in-ear\") into channels and buses.",
+    description: "The church's setup: what is on each input channel, whose in-ear is which monitor bus, the wedges, matrices, P16s, and how the consoles are linked. Also each desk's own names for its aux inputs, buses, DCAs and matrices. Use it to turn names (\"Red\", \"keys\", \"Joji's in-ear\", \"Visual Comp\") into channels, aux inputs and buses.",
     input_schema: obj({})
   },
   {
     name: 'get_channels',
     kind: 'read',
-    description: "Input channels on one console: name, where the signal comes from, mute, fader, preamp gain and 48V, DCAs, mute groups, gate, compressor and insert. Leave channels out for all 32.",
+    description: "Input channels on one console: name, where the signal comes from, mute, fader, how it reaches main L/R (straight or through subgroups), preamp gain and 48V, DCAs, mute groups, gate, compressor and insert. Leave channels out for all 32 in short form (no preamp, 48V, gate, compressor or insert).",
     input_schema: obj({ console: CONSOLE, channels: { type: 'array', items: CHANNEL, maxItems: 32 } }, ['console'])
   },
   {
@@ -246,20 +246,71 @@ export function deskName(c, ch) {
   return n && !/^ch\.?\s*\d{1,2}$/i.test(n) ? n : null;
 }
 
+/** The other named strips: how many there are and where each keeps its name. */
+const OTHER_STRIPS = {
+  auxin: [8, n => `/auxin/${two(n)}`],
+  bus: [16, n => `/bus/${two(n)}`],
+  dca: [8, n => `/dca/${n}`],
+  mtx: [6, n => `/mtx/${two(n)}`]
+};
+
+/** An aux in's, bus's, DCA's or matrix's own name, or null when blank, unread or just its number ("Bus 3"). */
+function stripName(c, kind, n) {
+  const v = String(c?.get?.(`${OTHER_STRIPS[kind][1](n)}/config/name`) ?? '').trim();
+  return v && !/^(?:aux(?: ?in)?|bus|mix ?bus|mix|dca|matrix|mtx)\.?\s*\d{1,2}$/i.test(v) ? v : null;
+}
+
 /**
- * A console's channel names for the simple reader: [lower-case name, channels, name as on the desk],
- * one entry per name (a name on two strips carries both), longest first.
+ * A console's strip names for the simple reader: [lower-case name, channels, name as on the desk,
+ * {auxin, bus, dca, mtx}], one entry per name (a name on two strips carries both), longest first.
+ * "Vis Comp L" and "Vis Comp R" are also found together as "vis comp".
  */
 export function deskNames(c) {
   const by = new Map();
-  for (let ch = 1; ch <= 32; ch++) {
-    const n = deskName(c, ch);
-    if (!n) continue;
-    const k = n.toLowerCase();
-    if (!by.has(k)) by.set(k, [k, [], n]);
-    by.get(k)[1].push(ch);
-  }
+  const add = (name, kind, n) => {
+    const k = name.toLowerCase();
+    if (!by.has(k)) by.set(k, [k, [], name, { auxin: [], bus: [], dca: [], mtx: [] }]);
+    const e = by.get(k);
+    (kind === 'ch' ? e[1] : e[3][kind]).push(n);
+  };
+  const addAll = (kind, count, nameOf) => {
+    const sides = new Map();
+    for (let n = 1; n <= count; n++) {
+      const name = nameOf(n);
+      if (!name) continue;
+      add(name, kind, n);
+      const m = name.match(/^(.*\S)[\s-]+([LR])$/i);
+      if (!m) continue;
+      const k = m[1].toLowerCase();
+      if (!sides.has(k)) sides.set(k, { name: m[1], L: [], R: [] });
+      sides.get(k)[m[2].toUpperCase()].push(n);
+    }
+    for (const [k, s] of sides) {
+      // A strip that already has the plain name keeps it.
+      const e = by.get(k);
+      const taken = e && (kind === 'ch' ? e[1] : e[3][kind]).length;
+      if (s.L.length && s.R.length && !taken) for (const n of [...s.L, ...s.R].sort((a, b) => a - b)) add(s.name, kind, n);
+    }
+  };
+  addAll('ch', 32, n => deskName(c, n));
+  for (const [kind, [count]] of Object.entries(OTHER_STRIPS)) addAll(kind, count, n => stripName(c, kind, n));
   return [...by.values()].sort((a, b) => b[0].length - a[0].length);
+}
+
+/** What else is named on a desk, for get_setup: aux ins, buses, DCAs and matrices, by their own names. */
+function namedStrips(c, cid) {
+  const list = (kind, key, more = () => ({})) => Array.from({ length: OTHER_STRIPS[kind][0] }, (_, i) => i + 1)
+    .map(n => ({ [key]: n, target: `${kind}/${n}`, name: stripName(c, kind, n), ...more(n) }));
+  const named = l => l.filter(x => x.name);
+  return {
+    aux_ins: list('auxin', 'aux_in', n => {
+      const on = c?.get?.(`/auxin/${two(n)}/mix/on`);
+      return { ...(cid === 'foh' && (n === 5 || n === 6) ? { stage_name: 'Spotify' } : {}), muted: on === undefined ? null : !on };
+    }).filter(a => a.name || a.stage_name),
+    buses: named(list('bus', 'bus', n => (c.get(`/bus/${two(n)}/mix/st`) ? { feeds_main: true } : {}))),
+    dcas: named(list('dca', 'dca')),
+    matrices: named(list('mtx', 'matrix'))
+  };
 }
 
 function getSetup(input, ctx) {
@@ -274,11 +325,21 @@ function getSetup(input, ctx) {
     }),
     in_ears: Object.entries(IN_EARS).map(([id, p]) => ({ id, person: p.label, mic_channel: p.channel, mic_name: micName(p.channel), console: 'mon', bus: p.bus, output: p.output })),
     wedges: Object.entries(WEDGES).map(([id, w]) => ({ id, label: w.label, console: 'mon', bus: w.bus })),
+    foh: namedStrips(foh, 'foh'),
+    mon: namedStrips(mon, 'mon'),
     foh_matrices: { pa: MATRICES.pa, stream: MATRICES.stream, subs: MATRICES.subs },
     p16s: { console: P16_CONSOLE, players: Object.entries(P16S).map(([id, p]) => ({ id, label: p.label, chained_from: p.chainedFrom || null })) },
     link: `FOH sends its inputs to the monitor X32 on AES50 ${AES50_LINK.foh}; the monitor X32 takes them as user ins and sends its outputs back on AES50 ${AES50_LINK.mon}. Channel numbers match on both consoles. The monitor X32's channel 7 is the booth talkback and is never changed.`,
     notes: 'DCAs and mute groups can silence channels while their own mute buttons look fine. Wireless 4 (channel 11) is out of action.'
   };
+}
+
+/** How a channel gets to main L/R: straight, through subgroups, or not at all. Mutes and faders aren't part of it. */
+function mainRoute(c, ch) {
+  const st = c.get(`/ch/${two(ch)}/mix/st`);
+  if (st === undefined) return null;
+  const through = subgroupsOf(c, ch).map(b => { const n = stripName(c, 'bus', b); return `Bus ${b}${n ? ` (${n})` : ''}`; });
+  return { reaches_main: !!st || through.length > 0, direct: !!st, through };
 }
 
 function channelInfo(c, cid, ch) {
@@ -300,7 +361,7 @@ function channelInfo(c, cid, ch) {
     phantom_48v: phantom === undefined ? null : !!phantom,
     muted: on === undefined ? null : !on,
     fader_db: db(c.get(`${p}/mix/fader`)),
-    to_main: c.get(`${p}/mix/st`) === undefined ? null : !!c.get(`${p}/mix/st`),
+    main_route: mainRoute(c, ch),
     dcas: dcaList(c.get(`${p}/grp/dca`) || 0),
     mute_groups: muteGroupList(c.get(`${p}/grp/mute`) || 0),
     gate: c.get(`${p}/gate/on`) === undefined ? null : { on: !!c.get(`${p}/gate/on`), threshold_db: c.get(`${p}/gate/thr`) === undefined ? null : Math.round(gateThrDb(c.get(`${p}/gate/thr`))) },
@@ -312,7 +373,17 @@ function channelInfo(c, cid, ch) {
 function getChannels({ console: cid, channels }, ctx) {
   const c = need(ctx.consoles, cid);
   const list = channels?.length ? [...new Set(channels)] : Array.from({ length: 32 }, (_, i) => i + 1);
-  return { console: cid, channels: list.map(ch => channelInfo(c, cid, ch)) };
+  if (list.length <= 12) return { console: cid, channels: list.map(ch => channelInfo(c, cid, ch)) };
+  // A long list is cut down so the last channels aren't lost to the size limit on tool results.
+  const brief = list.map(ch => {
+    const { channel, name, setup_name, source, muted, fader_db, main_route: r, dcas, mute_groups, linked_with } = channelInfo(c, cid, ch);
+    return {
+      channel, name, ...(name ? {} : { setup_name }), source, muted, fader_db,
+      to_main: r === null ? null : [...(r.direct ? ['direct'] : []), ...r.through].join(', ') || 'not reached',
+      ...(dcas.length ? { dcas } : {}), ...(mute_groups.length ? { mute_groups } : {}), ...(linked_with ? { linked_with } : {})
+    };
+  });
+  return { console: cid, channels: brief, note: 'Short form. to_main is how each channel reaches main L/R: "direct", or the subgroups it goes through. For preamp, 48V, gate, compressor and insert, ask for up to 12 channels.' };
 }
 
 function outputsCarrying(c, bus) {
