@@ -53,11 +53,13 @@ const THINGS = [
 ].flatMap(([words, t]) => words.map(w => [w, t])).sort((a, b) => b[0].length - a[0].length);
 
 const PEOPLE = Object.keys(IN_EARS).join('|');
+/** An aux input by number, however it's written: "aux 5", "aux in 5", "auxiliary channel 5". */
+const AUX = String.raw`aux[a-z]*(?: ?(?:in(?:put)?s?|channels?|chs?))?`;
 const EARS = "(?:in[- ]?ears?|ears?|iems?|mix|monitors?|pack)";
 const NUM = '([+-]?\\d+(?:\\.\\d+)?)';
 
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** The desk's channel names for the parse in progress (lower case, longest first), set by parse(). */
+/** The desk's strip names for the parse in progress (lower case, longest first), set by parse(). */
 let deskNames = [];
 const deskLabel = n => n.replace(/\b\w/g, c => c.toUpperCase());
 
@@ -68,8 +70,59 @@ const phraseRe = words => new RegExp(`\\b(${words.map(esc).join('|')})\\b`, 'g')
 /** The stage list's words with the desk's names laid over them, as one longest-first pattern. */
 function withDeskNames() {
   const lookup = new Map(STAGE);
-  for (const [n, ch, shown] of deskNames) lookup.set(n, { label: shown || deskLabel(n), ch });
+  for (const [n, ch, shown, more = {}] of deskNames) {
+    const label = shown || deskLabel(n);
+    const found = [
+      ...(ch.length ? [{ label, ch }] : []),
+      ...(more.auxin?.length ? [{ label, auxin: more.auxin }] : []),
+      ...['bus', 'dca', 'mtx'].filter(k => more[k]?.length).map(k => ({ label, group: k, strips: more[k].map(x => `${k}/${x}`) }))
+    ];
+    const inputs = found.filter(t => !t.group);
+    // A DCA or bus often has the same name as what it carries ("Keys"): the name means the input.
+    // It takes "the keys DCA" to mean the group, so those are kept as `also`.
+    if (!inputs.length && lookup.has(n)) { lookup.set(n, { ...lookup.get(n), also: found }); continue; }
+    const first = inputs.length ? inputs : found;
+    lookup.set(n, first.length === 1 ? { ...first[0], also: found.slice(1) } : { label, clash: first, also: found });
+  }
   return { re: phraseRe([...lookup.keys()].sort((a, b) => b.length - a.length)), lookup };
+}
+
+const KIND_WORDS = [['auxin', /\baux/], ['dca', /\bdcas?\b/], ['mtx', /\b(?:matrix|matrices|mtx)\b/], ['bus', /\b(?:bus(?:es)?|sub-?groups?)\b/], ['ch', /\b(?:channels?|ch)\b/]];
+const kindOf = t => (t.ch ? 'ch' : t.auxin ? 'auxin' : t.group);
+const KIND_SAID = { ch: 'channel', auxin: 'aux in', bus: 'bus', dca: 'DCA', mtx: 'matrix' };
+
+/** The strip a name stands for: the kind of strip the request says, or the only one there is; else ask. */
+function pickKind(t, others) {
+  if (!t.also?.length && !t.clash) return t;
+  const { also = [], clash, ...own } = t;
+  const all = clash ? also : [own, ...also];
+  const said = KIND_WORDS.find(([, re]) => re.test(others));
+  const hit = said && all.find(x => kindOf(x) === said[0]);
+  if (hit) return hit;
+  if (!clash) return own;
+  const where = clash.map(x => `${KIND_SAID[kindOf(x)]} ${(x.ch || x.auxin || x.strips.map(y => y.split('/')[1])).join(' and ')}`);
+  return { bad: t.label, ask: `Which "${t.label}": ${where.join(', or ')}? Say it by number.` };
+}
+
+const LIST_WORD = `(${AUX}|channels?|ch\\.?|dcas?)`;
+const LIST_RE = new RegExp(`\\b${LIST_WORD} ?(\\d{1,2})((?:(?: ?, ?(?:and )?| ?& ?| and | ?- ?)\\d{1,2}(?![\\d.]| ?(?:db|decibel)))+)`, 'g');
+/**
+ * "aux 5 and 6" → "aux 5 aux 6", "channels 13 and 15" → "channel 13 channel 15", so a list isn't cut
+ * at its "and". A dash is a range ("ch 1-3"), and "channel 8 and 3 dB more bass" is one channel.
+ */
+function spellOutLists(s) {
+  return s.replace(LIST_RE, (all, word, first, more) => {
+    const one = word.startsWith('aux') ? 'aux in' : word.startsWith('dca') ? 'dca' : 'channel';
+    const out = [+first];
+    for (const [, sep, n] of more.matchAll(/( ?, ?(?:and )?| ?& ?| and | ?- ?)(\d{1,2})/g)) {
+      const from = out[out.length - 1];
+      if (sep.includes('-')) {
+        if (+n < from) return all;
+        for (let i = from + 1; i <= +n; i++) out.push(i);
+      } else out.push(+n);
+    }
+    return out.map(n => `${one} ${n}`).join(' ');
+  });
 }
 
 /** Where a clause's changes go: FOH (the room) or a mix on the monitor X32. */
@@ -100,6 +153,8 @@ function targetsOf(s) {
   const out = [];
   let rest = s;
   const take = (re, f) => { rest = rest.replace(re, (...a) => { const t = f(...a); if (t) out.push(t); return ' '; }); };
+  // Before channels: "aux channel 5" is an aux in, not input channel 5.
+  take(new RegExp(`\\b${AUX} ?(\\d{1,2})\\b`, 'g'), (_, n) => (+n >= 1 && +n <= 8 ? { label: `Aux in ${n}`, auxin: [+n] } : { bad: `aux in ${n}` }));
   take(/\b(?:channels?|ch\.?) ?(\d{1,2})(?: ?(?:and|&|-|to) ?(\d{1,2}))?\b/g, (_, a, b) => {
     const from = +a;
     const to = b ? +b : from;
@@ -108,7 +163,6 @@ function targetsOf(s) {
     for (let n = from; n <= to; n++) ch.push(n);
     return { label: ch.length > 1 ? `Channels ${from}-${to}` : `Channel ${from}`, ch };
   });
-  take(/\baux ?in(?:put)? ?([1-8])\b/g, (_, n) => ({ label: `Aux in ${n}`, auxin: [+n] }));
   take(/\bdca ?(\d)\b/g, (_, n) => (+n >= 1 && +n <= 8 ? { label: `DCA ${n}`, dca: +n } : { bad: `DCA ${n}` }));
   take(/\bmute group ?(\d)\b/g, (_, n) => (+n >= 1 && +n <= 6 ? { label: `Mute group ${n}`, muteGroup: +n } : { bad: `mute group ${n}` }));
   take(/\b(?:matrix|mtx) ?(\d)\b/g, (_, n) => (+n >= 1 && +n <= 6 ? { label: `Matrix ${n}`, mtx: +n } : { bad: `matrix ${n}` }));
@@ -118,7 +172,8 @@ function targetsOf(s) {
   // isn't split by a strip called "Talkback". On the same words the desk's name wins: a scribble
   // strip says what is there today.
   const { re, lookup } = deskNames.length ? withDeskNames() : { re: THING_RE, lookup: STAGE };
-  rest = rest.replace(re, w => { out.push(lookup.get(w)); return ' '; });
+  const others = rest.replace(re, ' ');
+  rest = rest.replace(re, w => { out.push(pickKind(lookup.get(w), others)); return ' '; });
   return { targets: out, rest };
 }
 
@@ -241,6 +296,7 @@ function saveOf(raw, s) {
 function labelTarget(t) {
   if (t.booth) return { error: 'The booth talkback (monitor X32 channel 7) is never changed by the bridge.' };
   if (t.muteGroup) return { error: "Mute groups don't have names or colours." };
+  if (t.strips) return { targets: t.strips };
   if (t.ch) return { targets: t.ch.map(n => `ch/${n}`) };
   if (t.auxin) return { targets: t.auxin.map(n => `auxin/${n}`) };
   if (t.dca) return { targets: [`dca/${t.dca}`] };
@@ -259,7 +315,7 @@ const NAME_FORMS = [
   new RegExp(`${PRE}(?:change|set|make|update|switch|put)\\s+(?:the )?name (?:of|for|on)\\s+(.+?)\\s+(?:to|as|into)\\s+(.+)$`),
   // change channel 13's name (on both) to Choir / channel 13 name to Choir
   new RegExp(`${PRE}(?:(?:change|set|make|update|switch|put)\\s+)?(?:the )?(.+?)(?:'s|s)? name((?:\\s+(?:on|for|in)\\s+.+?)?)\\s+(?:to|as|into|=)\\s+(.+)$`),
-  new RegExp(`${PRE}(?:rename|name|call|label)\\s+((?:the )?(?:channel|ch\\.?|dca|bus|mix|matrix|mtx|aux ?in(?:put)?) ?\\d{1,2})\\s+(.+)$`)
+  new RegExp(`${PRE}(?:rename|name|call|label)\\s+((?:the )?(?:channel|ch\\.?|dca|bus|mix|matrix|mtx|${AUX}) ?\\d{1,2})\\s+(.+)$`)
 ];
 const CONSOLE_TAIL = /\s+(?:on|for|in|at)\s+(?:both(?: (?:the )?(?:consoles|desks|x32s|mixers|boards))?|the two (?:consoles|desks)|(?:the )?(?:foh|front of house|monitors?|mon)(?: (?:x32|desk|console|mixer|board))?)\s*[.!]?$/;
 
@@ -287,6 +343,8 @@ function nameOf(raw, s) {
   const cid = where.console;
   const { targets } = targetsOf((where.console ? where.rest : target).replace(/\b(\d{1,2})(?:'s|s)\b/g, '$1'));
   const good = targets.filter(t => !t.bad);
+  const asks = targets.filter(t => t.ask);
+  if (asks.length) return { kind: 'unknown', understood: [], notUnderstood: asks.map(t => t.ask) };
   if (good.length !== 1) return { kind: 'unknown', understood: [], notUnderstood: ['Name one channel, DCA, bus or matrix at a time, like "rename channel 5 to Choir".'] };
   const r = labelTarget(good[0]);
   if (r.error) return { kind: 'unknown', understood: [], notUnderstood: [r.error] };
@@ -300,7 +358,7 @@ function nameOf(raw, s) {
   return { kind: 'changes', title, input: { title, changes: EACH(cid).map(con => ({ console: con, target: r.targets[0], setting: 'name', name, reason: title })) }, understood: [`${good[0].label} on ${ON(cid || 'foh')}: name it "${name}"`], notUnderstood: [] };
 }
 
-const STRIP = String.raw`(?:the )?(?:channel|ch\.?|dca|bus|mix|matrix|mtx|aux ?in(?:put)?) ?\d{1,2}`;
+const STRIP = String.raw`(?:the )?(?:channel|ch\.?|dca|bus|mix|matrix|mtx|${AUX}) ?\d{1,2}`;
 // Where a second rename starts: "... and channel 14 to Matt", ", 14 to Matt", "; then name dca 2 Band".
 const NEXT_NAME = new RegExp(`\\s*(?:,|;|\\band\\b|&)\\s*(?:then\\s+)?(?=(?:(?:re)?name\\s+|call\\s+|label\\s+)?(?:${STRIP}|\\d{1,2}(?:'s)?\\s+(?:to|as)\\b))`, 'g');
 
@@ -385,7 +443,7 @@ function colourOf(raw, s0) {
   // "turn channel 5 off" is a mute, not a colour.
   if (m[2] === 'off' && !/\bcolou?r\b/.test(s)) return null;
   const cid = where.console;
-  const { targets } = targetsOf(m[1].replace(/\b(?:the )?colou?r (?:of|for|on)\b/, ' ').replace(/\b(\d{1,2})(?:'s|s)\b/g, '$1').replace(/(?:'s)? colou?r\b/, ' '));
+  const { targets } = targetsOf(spellOutLists(m[1]).replace(/\b(?:the )?colou?r (?:of|for|on)\b/, ' ').replace(/\b(\d{1,2})(?:'s|s)\b/g, '$1').replace(/(?:'s)? colou?r\b/, ' '));
   const good = targets.filter(t => !t.bad);
   if (!good.length) return null;
   const color = COLOR_WORDS[m[2]] + (m[3] && COLOR_WORDS[m[2]] !== 'off' ? '_inv' : '');
@@ -422,6 +480,8 @@ function toChanges(t, a, ctx, clause) {
     const verb = a.mute ? 'take out of' : a.unmute ? 'put into' : `${what} in`;
     return { items, line: `${t.label} (ch ${t.ch.join(', ')}): ${verb} ${ctx.label}` };
   }
+  // These names were read from the FOH X32, so they say nothing about the monitor X32's strips.
+  if (ctx?.console === 'mon' && t.strips) return { error: `${t.label} is a ${KIND_SAID[t.group]} on the FOH X32, so it can't be changed in ${ctx.label}.` };
   if (ctx?.console === 'mon' && !t.dca && !t.muteGroup && !t.mtx && !t.main && !t.bus) return { error: `Couldn't tell what to change in ${ctx.label}.` };
   if (t.muteGroup && a.onOff) a = a.onOff === 'on' ? { mute: true } : { unmute: true };
   const cid = t.self ? 'mon' : 'foh';
@@ -429,9 +489,11 @@ function toChanges(t, a, ctx, clause) {
   if (t.muteGroup && setting === 'fader') return { error: `${t.label} can only be turned on or off.` };
   const where = cid === 'mon' ? 'monitor X32' : ctx?.console === 'mon' ? 'monitor X32' : 'FOH X32';
   const con = where === 'monitor X32' ? 'mon' : 'foh';
-  const targets = t.ch ? t.ch.map(n => `ch/${n}`) : t.auxin ? t.auxin.map(n => `auxin/${n}`) : t.dca ? [`dca/${t.dca}`] : t.muteGroup ? [`mute_group/${t.muteGroup}`] : t.mtx ? [`mtx/${t.mtx}`] : t.bus ? [`bus/${t.bus}`] : ['main'];
+  const targets = t.strips ? t.strips : t.ch ? t.ch.map(n => `ch/${n}`) : t.auxin ? t.auxin.map(n => `auxin/${n}`) : t.dca ? [`dca/${t.dca}`] : t.muteGroup ? [`mute_group/${t.muteGroup}`] : t.mtx ? [`mtx/${t.mtx}`] : t.bus ? [`bus/${t.bus}`] : ['main'];
   for (const target of targets) items.push({ console: con, target, setting, ...(setting === 'fader' ? level : {}), reason });
-  return { items, line: `${t.label}${t.ch ? ` (ch ${t.ch.join(', ')})` : ''} on the ${where}: ${what}` };
+  // A desk name says which strips it is: "Visual Comp (aux in 5, 6)".
+  const which = t.ch ? ` (ch ${t.ch.join(', ')})` : t.strips ? ` (${KIND_SAID[t.group]} ${t.strips.map(x => x.split('/')[1]).join(', ')})` : t.auxin && !/^Aux in \d/.test(t.label) ? ` (aux in ${t.auxin.join(', ')})` : '';
+  return { items, line: `${t.label}${which} on the ${where}: ${what}` };
 }
 
 /** Problems people describe → a guided check. */
@@ -476,7 +538,7 @@ function problemOf(s) {
  *   | {kind: 'unknown', understood: string[], notUnderstood: string[]}}
  */
 export function parse(text, { names = [] } = {}) {
-  deskNames = [...names].filter(([n, ch]) => n && ch?.length).sort((a, b) => b[0].length - a[0].length);
+  deskNames = [...names].filter(([n, ch, , more]) => n && (ch?.length || Object.values(more || {}).some(l => l.length))).sort((a, b) => b[0].length - a[0].length);
   try {
     return parseText(text);
   } finally {
@@ -490,7 +552,10 @@ function parseText(text) {
   const help = { kind: 'unknown', understood: [], notUnderstood: s0 ? [raw.trim()] : [] };
   if (!s0) return help;
 
-  for (const [re, why] of NOT_HERE) if (re.test(s0)) return { kind: 'unknown', understood: [], notUnderstood: [why] };
+  // "Visual Comp" is a strip's name, not a compressor. A name that is only such a word ("FX") stays refused.
+  const longNames = deskNames.map(([n]) => n).filter(n => /\s/.test(n));
+  const unnamed = longNames.length ? s0.replace(phraseRe(longNames), ' ') : s0;
+  for (const [re, why] of NOT_HERE) if (re.test(unnamed)) return { kind: 'unknown', understood: [], notUnderstood: [why] };
 
   const asked = mixQuestionOf(s0);
   if (asked) return asked;
@@ -505,12 +570,29 @@ function parseText(text) {
   if (problem) return { kind: 'troubleshoot', query: problem.query, understood: [problem.line], notUnderstood: [] };
 
   // Clauses: "in Red's ears: keys up 3, bass down 2 and mute the click".
-  const parts = s0.split(/\s*(?:[;,.!?]|:(?!\d)|\band then\b|\bthen\b|\balso\b|\band\b|&)\s*/).filter(Boolean);
+  const parts = spellOutLists(s0).split(/\s*(?:[;,.!?]|:(?!\d)|\band then\b|\bthen\b|\balso\b|\band\b|&)\s*/).filter(Boolean);
   const items = [];
   const understood = [];
   const notUnderstood = [];
   let ctx = null;
   let waiting = []; // things named before their action: "keys and bass up 3"
+  // "mute the keys and bass in Red's ears": the verb came first, so what follows it, up to the next
+  // action, is muted too, all in the same place.
+  let lead = null;
+  const act = (good, a, where) => {
+    const inPart = new Set();
+    for (const t of good) {
+      const r = toChanges(t, a, where, raw);
+      if (r.error) { notUnderstood.push(r.error); continue; }
+      // "Visual Comp (aux 5 and 6)" names the same strips twice.
+      const fresh = r.items.filter(i => !inPart.has(`${i.console}|${i.target}|${i.bus}`));
+      if (!fresh.length) continue;
+      for (const i of fresh) inPart.add(`${i.console}|${i.target}|${i.bus}`);
+      items.push(...fresh);
+      understood.push(r.line);
+    }
+  };
+  const flush = () => { if (lead) act(lead.targets, lead.a, lead.ctx); lead = null; };
   for (const part of parts) {
     const c = contextOf(part);
     if (c.ctx) ctx = c.ctx;
@@ -523,14 +605,16 @@ function parseText(text) {
     }
     const { targets, rest } = targetsOf(c.rest);
     const bad = targets.filter(t => t.bad);
-    for (const b of bad) notUnderstood.push(`${b.bad} (there's no such ${b.bad.split(' ')[0]})`);
+    for (const b of bad) notUnderstood.push(b.ask || `${b.bad} (there's no such ${b.bad.replace(/ \d.*$/, '')})`);
     let good = targets.filter(t => !t.bad);
     const a = actionOf(rest);
     if (!a) {
-      if (good.length) waiting.push(...good);
+      if (lead && (good.length || c.ctx)) { lead.targets.push(...good); if (c.ctx) lead.ctx = c.ctx; }
+      else if (good.length) waiting.push(...good);
       else if (!c.ctx && rest.trim()) notUnderstood.push(part);
       continue;
     }
+    flush();
     good = [...waiting, ...good];
     waiting = [];
     // "Red's in-ear up 2": no thing named, so the mix itself.
@@ -544,13 +628,10 @@ function parseText(text) {
       continue;
     }
     if (!good.length) { if (!bad.length) notUnderstood.push(part); continue; }
-    for (const t of good) {
-      const r = toChanges(t, a, ctx, raw);
-      if (r.error) { notUnderstood.push(r.error); continue; }
-      items.push(...r.items);
-      understood.push(r.line);
-    }
+    if ((a.mute || a.unmute) && /^(?:please |can you |could you )?(?:un-?)?mute\b/.test(part)) lead = { targets: good, a, ctx };
+    else act(good, a, ctx);
   }
+  flush();
   for (const t of waiting) notUnderstood.push(`${t.label}: what should happen to it?`);
   if (!items.length) return { ...help, understood, notUnderstood: notUnderstood.length ? notUnderstood : [raw.trim()] };
   if (items.length > 40) return { kind: 'unknown', understood: [], notUnderstood: ['That is more than 40 changes at once; ask for fewer.'] };
