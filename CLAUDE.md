@@ -33,8 +33,9 @@ and anything learned that the next session needs. Record new decisions in `docs/
 - JavaScript, Node 20+, **no npm dependencies** (Playwright is installed only for the CI taste check).
 - **The AI only reads or proposes.** Every change is a plan a person reviews and applies with the team PIN. The PIN unlocks a browser for 5 hours from when it's entered.
 - Every applied change is read back from the desk and can be undone. The Sunday live-service lock (9 am–1 pm) needs an extra confirmation tick.
-- **Never changed by the AI:** 48V (Troubleshoot may offer 48V only for inputs marked as needing it), routing and the patch, inserts. Monitor X32 channel 7 (booth talkback) is never touched. Scenes are never deleted; an overwrite backs up first.
+- **Never changed by the AI:** 48V (Troubleshoot may offer 48V only for inputs marked as needing it), inserts, the AES50 link between the desks. Monitor X32 channel 7 (booth talkback) is never touched. Scenes are never deleted; an overwrite backs up first.
 - **EQ, low cut, preamp gain, trim, gate and compressor** (owner, 2026-12-26 and 2027-01-02): on input channels only, at most 6 dB in one plan. Gain and trim always need the tick, and move at most 3 dB while the service lock is on.
+- **Routing** (owner, 2027-01-02): Ask may propose all of it, the input patch included, apart from the link and channel 7 (`src/x32/routing.js`). Always with the tick, refused while the service lock is on.
 - The allowed settings live in `src/safety/rules.js` (`ALLOWED`, and `checkProcessing` with the scales and limits in `src/x32/processing.js`). Per-console safety settings can only make things stricter than the code's ceilings.
 - AI providers: Gemini first, Groq as backup. Keys live in `config.json` (mode 0600) in the data folder (`~/Library/Application Support/church-audio-bridge` on the Mac mini, `data/` when run by hand) and are never sent back to the page. Without a key, the simple reader (`src/ai/parse.js`) handles Ask.
 - Mutes are worded **Muted / Unmuted** to match the X32. Send switches stay "Send on/off", mute groups "on/off".

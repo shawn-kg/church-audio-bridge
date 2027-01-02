@@ -20,6 +20,7 @@ import { diagnose, PROBLEMS } from '../troubleshoot.js';
 import { CHANNELS, IN_EARS, WEDGES, MATRICES, P16S, AES50_LINK, P16_CONSOLE } from '../knowledge/setup.js';
 import { busLinks } from '../levels.js';
 import { PROCESSING, GAIN, PARTS, processingPath, channelProcessing, encodeSetting, decodeSetting, formatSetting, MAX_DB, SERVICE_GAIN_DB } from '../x32/processing.js';
+import { pointPath, valueOf, pathChanges, routingAt, VALUES } from '../x32/routing.js';
 import { BUTTONS, parseLocation } from '../companion.js';
 import { planLink, movesTogether, linkPath, oddOf } from '../link.js';
 
@@ -72,7 +73,7 @@ export const TOOLS = [
   {
     name: 'get_routing',
     kind: 'read',
-    description: "A console's patch: which inputs feed channels 1-32, user ins, what it sends on AES50 A and B, what plays on each XLR output, and what each P16 channel carries. Read only: routing is never changed by the bridge.",
+    description: "A console's patch: which inputs feed channels 1-32, user ins, what it sends on AES50 A and B, what plays on each XLR output, and what each P16 channel carries. Each line starts with the point name propose_changes takes in routing.",
     input_schema: obj({ console: CONSOLE }, ['console'])
   },
   {
@@ -136,7 +137,6 @@ export const TOOLS = [
       title: { type: 'string', maxLength: 80, description: 'Short title for the plan, e.g. "Red\'s in-ear: more keys"' },
       changes: {
         type: 'array',
-        minItems: 1,
         maxItems: 40,
         items: obj({
           console: CONSOLE,
@@ -155,6 +155,17 @@ export const TOOLS = [
           reason: { type: 'string', maxLength: 160 }
         }, ['console', 'target', 'setting', 'reason'])
       },
+      routing: {
+        type: 'array',
+        maxItems: 40,
+        description: `Patch changes (call get_routing first). point is what gets a signal: ch/13 (a channel's input source), ch/13/main (on or off: straight to main L/R), ch/13/bus/5/tap (where that send is taken), in/1-8 (the block feeding inputs 1-8), in/aux, user_in/5, user_out/7, card/1-8, aes50b/1-8, xlr/1-4, out/3 (output source), auxout/2, p16/4, out/3/tap. from is what it gets, in the desk's words: for ch: In 05, Aux 1, USB L, FX 1L, Bus 03 or off; for out, auxout and p16: Main L, Bus 05, Matrix 2, Direct out ch 13 or off; for user_in and user_out: local input 5, AES50 A 9 or card 3; for blocks: AN1-8, A1-8, CARD1-8, UIN1-8 or OUT1-8; for a send tap: ${VALUES.tap.join(', ')}. To move one microphone, change that channel's source, not a whole block.`,
+        items: obj({
+          console: CONSOLE,
+          point: { type: 'string', maxLength: 24 },
+          from: { type: 'string', maxLength: 40 },
+          reason: { type: 'string', maxLength: 160 }
+        }, ['console', 'point', 'from', 'reason'])
+      },
       save_scenes: {
         type: 'array',
         maxItems: 2,
@@ -166,7 +177,7 @@ export const TOOLS = [
           note: { type: 'string', maxLength: 48 }
         }, ['console', 'name'])
       }
-    }, ['title', 'changes'])
+    }, ['title'])
   },
   {
     name: 'propose_scene',
@@ -473,37 +484,37 @@ function getRouting({ console: cid }, ctx) {
   const c = need(ctx.consoles, cid);
   const inputs = ['1-8', '9-16', '17-24', '25-32'].map(k => {
     const v = c.get(`/config/routing/IN/${k}`);
-    return { channels: k, block: v === undefined ? null : IN_BLOCKS[v], from: v === undefined ? null : blockPlace(IN_BLOCKS[v] || '') };
+    return { point: `in/${k}`, channels: k, block: v === undefined ? null : IN_BLOCKS[v], from: v === undefined ? null : blockPlace(IN_BLOCKS[v] || '') };
   });
   const userIns = [];
   for (let i = 1; i <= 32; i++) {
     const v = c.get(`/config/userrout/in/${two(i)}`);
-    if (v !== undefined) userIns.push({ user_in: i, source: formatValue('userIn', v) });
+    if (v !== undefined) userIns.push({ point: `user_in/${i}`, source: formatValue('userIn', v) });
   }
   const aes50 = {};
   for (const port of ['A', 'B']) {
     aes50[port] = ['1-8', '9-16', '17-24', '25-32', '33-40', '41-48'].map(k => {
       const v = c.get(`/config/routing/AES50${port}/${k}`);
-      return { slots: k, sends: v === undefined ? null : OUT_BLOCKS[v] };
+      return { point: `aes50${port.toLowerCase()}/${k}`, sends: v === undefined ? null : OUT_BLOCKS[v] };
     });
   }
   const xlrOuts = [];
   for (let n = 1; n <= 16; n++) {
     const po = physicalOut(c, n);
     const src = c.get(`/outputs/main/${two(n)}/src`);
-    xlrOuts.push({ output: n, plays: po ? po.label : null, console_output_source: src === undefined ? null : outSrcName(src) });
+    xlrOuts.push({ point: `out/${n}`, xlr_block: `xlr/${Math.floor((n - 1) / 4) * 4 + 1}-${Math.floor((n - 1) / 4) * 4 + 4}`, plays: po ? po.label : null, console_output_source: src === undefined ? null : outSrcName(src) });
   }
   const p16 = [];
   for (let n = 1; n <= 16; n++) {
     const s = p16Source(c, n);
     const pos = c.get(`/outputs/p16/${two(n)}/pos`);
-    p16.push({ p16_channel: n, carries: s ? s.label : null, taken: pos === undefined ? null : OUT_POS[pos] });
+    p16.push({ point: `p16/${n}`, carries: s ? s.label : null, taken: pos === undefined ? null : OUT_POS[pos] });
   }
   const other = cid === 'mon' ? 'foh' : 'mon';
   const link = isOnline(ctx.consoles[other])
     ? `Slot 1 of AES50 ${AES50_LINK[other]} from the ${CONSOLE_LABEL[other]} carries ${aes50Slot(ctx.consoles[other], AES50_LINK[other], 1)?.label ?? 'unknown'}.`
     : null;
-  return { console: cid, inputs, user_ins: userIns, aes50, xlr_outputs: xlrOuts, p16, link, note: 'The bridge never changes routing; changes to it are made at the desk.' };
+  return { console: cid, inputs, user_ins: userIns, aes50, xlr_outputs: xlrOuts, p16, link, note: 'Change it with routing in propose_changes. The AES50 link between the desks and the monitor X32\'s channel 7 are never changed.' };
 }
 
 function getMeters({ console: cid, channels = [], buses = [], matrices = [], main = false }, ctx) {
@@ -761,7 +772,33 @@ function sceneSteps(steps, ctx, reason) {
   return { changes: out, refused, notes, recalled };
 }
 
-function proposeChanges({ title, changes, save_scenes: saves = [] }, ctx) {
+/** One patch change: a point and what feeds it, both in words. */
+function resolveRouting(rq, consoles) {
+  const c = consoles[rq.console];
+  const no = reason => ({ refused: { what: `${cap(CONSOLE_LABEL[rq.console])}: routing ${rq.point}`, reason } });
+  if (!isOnline(c)) return no(`The ${CONSOLE_LABEL[rq.console]} isn't connected.`);
+  const path = pointPath(rq.point);
+  if (!path) return no('There is no such patch point. Use ch/N, ch/N/main, ch/N/bus/N/tap, in/1-8, in/aux, user_in/N, user_out/N, card/1-8, aes50b/1-8, xlr/1-4, out/N, auxout/N or p16/N.');
+  const { kind, values } = routingAt(path);
+  const value = valueOf(kind, rq.from);
+  if (value === undefined) return no(`"${rq.from}" isn't something it can take. ${values.length > 40 ? `For example: ${[...values.slice(0, 4), ...values.slice(33, 36), ...values.slice(-3)].join(', ')}` : `It takes: ${values.join(', ')}`}.`);
+  const cur = c.get(path);
+  const what = describe(path, p => c.get(p));
+  if (cur === value) return { same: { what, reason: `already ${values[value]}` } };
+  return { change: { console: rq.console, path, value, what: `${cap(CONSOLE_LABEL[rq.console])}: ${what}, ${values[cur] ?? '?'} → ${values[value]}`, reason: `Asked for: ${rq.reason}` } };
+}
+
+/** What a plan's patch changes do to each channel and output, as lines above the plan. */
+function routingSteps(changes, consoles) {
+  return ['foh', 'mon'].flatMap(cid => {
+    const mine = changes.filter(x => x.console === cid && x.path && routingAt(x.path));
+    if (!mine.length) return [];
+    return pathChanges(consoles[cid], new Map(mine.map(x => [x.path, x.value])), ch => deskName(consoles[cid], ch)).map(detail => ({ title: cap(CONSOLE_LABEL[cid]), detail }));
+  });
+}
+
+function proposeChanges({ title, changes = [], routing = [], save_scenes: saves = [] }, ctx) {
+  if (!changes.length && !routing.length) throw new ToolError('Give changes, routing or both.');
   const out = [];
   const refused = [];
   const same = [];
@@ -771,6 +808,7 @@ function proposeChanges({ title, changes, save_scenes: saves = [] }, ctx) {
     const r = copyProcessing(rq, ctx.consoles, { serviceLock: ctx.lockState().on, stepMaxDb: ctx.limitsOf(rq.console).stepMaxDb });
     return [...r.refused.map(x => ({ refused: x })), ...r.same.map(x => ({ same: x })), ...r.changes.map(x => ({ change: x }))];
   });
+  resolved.push(...routing.map(rq => resolveRouting(rq, ctx.consoles)));
   if (resolved.length > 120) throw new ToolError('That is more than 120 changes in one plan; ask for fewer.');
   for (const r of resolved) {
     if (r.refused) refused.push(r.refused);
@@ -783,7 +821,11 @@ function proposeChanges({ title, changes, save_scenes: saves = [] }, ctx) {
     }
   }
   let sceneNote;
-  if (saves.length) {
+  // A scene without the routing it was asked for would mislead, so it isn't saved either (the rules do the same).
+  const short = resolved.slice(resolved.length - routing.length).filter(r => r.refused).length;
+  if (saves.length && short) {
+    refused.push({ what: 'Saving the scene', reason: "Some of the routing was refused, so the scene isn't saved." });
+  } else if (saves.length) {
     if (new Set(saves.map(x => x.console)).size !== saves.length) throw new ToolError('save_scenes takes at most one save per console.');
     const sc = sceneSteps(saves.map(x => ({ ...x, action: 'save' })), ctx, `Asked for: ${title}`);
     out.push(...sc.changes);
@@ -791,10 +833,12 @@ function proposeChanges({ title, changes, save_scenes: saves = [] }, ctx) {
     sceneNote = sc.notes.join(' ');
   }
   if (!out.length) return { plan: null, refused, already_so: same, note: 'Nothing to propose.' };
-  const plan = ctx.propose({ title: `Ask: ${title}`, changes: out, refused });
+  const plan = ctx.propose({ title: `Ask: ${title}`, steps: allowed => routingSteps(allowed, ctx.consoles), changes: out, refused });
+  const paths = routingSteps(plan.changes, ctx.consoles);
   return {
     plan_id: plan.id,
     changes: plan.changes.map(c => c.what),
+    ...(paths.length ? { signal_paths: paths.map(s => `${s.title}: ${s.detail}`) } : {}),
     refused: plan.refused,
     already_so: same,
     needs_tick: plan.confirmLive,

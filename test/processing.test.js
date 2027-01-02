@@ -68,7 +68,7 @@ test('limits: 6 dB a plan, 3 dB of gain during the service, and gain always need
   // Off limits whatever the value.
   assert.equal(plan([['/headamp/006/gain', g(25), 'mon']], desk('mon')).allowed.length, 0);
   assert.match(plan([['/ch/07/eq/1/g', enc('eq_gain', 1), 'mon']], desk('mon')).refused[0].reason, /talkback/);
-  for (const [p, v] of [['/ch/13/insert/on', 1], ['/ch/13/config/source', 2], ['/headamp/040/gain', 0.5], ['/ch/13/eq/2/type', 6], ['/ch/13/eq/2/type', 1.5], [eq, 2], [eq, NaN]]) assert.equal(plan([[p, v]], c).allowed.length, 0, `${p} ${v}`);
+  for (const [p, v] of [['/ch/13/insert/on', 1], ['/ch/13/config/source', 65], ['/headamp/040/gain', 0.5], ['/ch/13/eq/2/type', 6], ['/ch/13/eq/2/type', 1.5], [eq, 2], [eq, NaN]]) assert.equal(plan([[p, v]], c).allowed.length, 0, `${p} ${v}`);
   // A value the bridge never read can't be judged, or undone.
   assert.equal(checkPlan([{ console: 'foh', path: eq, value: 0.5 }], () => undefined).allowed.length, 0);
   // The safety settings can only tighten.
