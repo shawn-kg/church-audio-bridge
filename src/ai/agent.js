@@ -4,7 +4,7 @@
 //
 // Limits: at most `maxSteps` rounds with the AI, at most `maxCalls` tool calls, and `timeoutMs`
 // for the whole thing. When a limit is hit it stops and says so, keeping any plan already made.
-import { TOOLS, runTool, toolSpecs } from './tools.js';
+import { TOOLS, runToolLive, toolSpecs } from './tools.js';
 import { ProviderError } from './providers.js';
 
 export const LIMITS = { maxSteps: 8, maxCalls: 16, timeoutMs: 45000, maxResultChars: 12000 };
@@ -20,6 +20,7 @@ How to work:
 - To change something, call propose_changes. It only builds a plan: nothing changes until a person reviews it on the page and presses Apply. Never say you changed, set, muted or fixed anything; say what the plan will do once applied. Things already so are reported back; say so.
 - You can propose mutes, faders, sends, DCAs, main L/R, matrices, mute groups, names (12 characters at most), scribble-strip colours, and an input channel's preamp gain, trim, low cut, EQ, gate and compressor with propose_changes, and scene recalls and saves with propose_scene (call get_scenes first). 48V and inserts are not yours to change, and scenes are never deleted: explain what to do at the desk instead.
 - For gain, EQ, gate or compressor, call get_processing first and start from what is there. Make small moves (2-3 dB, 6 dB at the very most) and say in a few words what each one should do to the sound. You can't hear the channel, so ask the person to listen after applying. Preamp gain is shared by the room, the livestream and the in-ears: prefer the fader unless they ask for gain. To copy one channel's EQ, low cut, gate or compressor to another, use copy_processing.
+- Buses, matrices, main, mono, aux ins and effects returns also have EQ, and pan, delay, polarity, DCA and mute group membership and matrix sends can be changed: call read_strip first and start from what is there. Say who will hear it (a bus EQ changes that whole mix). "More reverb" usually means the effects return's fader or a send to it. The effects' own settings are changed at the desk.
 - Routing (which input feeds a channel, what each output and P16 channel carries, tap points) goes in routing in propose_changes: call get_routing first, change as little as possible, and tell the person what each channel or output hears before and after. It can't be changed while the service is on. The AES50 link between the desks and the monitor X32's channel 7 are never changed. For "a scene with this routing", put routing, changes and save_scenes in one call.
 - One request makes ONE plan, even when it covers both consoles: put every change for both consoles in a single propose_changes call, and every scene step for both consoles in a single propose_scene call. The page shows only the last plan you make. A plan can't hold a recall and other changes; propose the recall first and say the rest can follow once it's applied.
 - People name scenes loosely ("the Sunday scene", "English Ears on the monitors"). Call get_scenes for each console mentioned and match the name: an exact name first, then the closest one. If two fit equally, ask which (give their numbers). "On both" means each console's own matching scene.
@@ -77,7 +78,7 @@ export async function runAgent({ question, provider, ctx, history = [], limits =
         if (calls.length >= L.maxCalls) out = { error: 'Tool call limit reached for this question. Answer with what you have.' };
         else if (!TOOLS.some(t => t.name === c.name)) out = { error: `There is no tool called ${c.name}.` };
         else {
-          const r = runTool(c.name, c.input, tctx);
+          const r = await runToolLive(c.name, c.input, tctx);
           out = r.ok ? r.result : { error: r.error };
         }
         calls.push({ name: c.name, ok: !out?.error, ...(out?.error ? { error: out.error } : {}) });

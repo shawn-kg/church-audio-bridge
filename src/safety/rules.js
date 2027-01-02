@@ -11,7 +11,8 @@ import { faderToDb, dbToFader } from '../x32/law.js';
 import { limitsFor } from './limits.js';
 import { checkLink, linkPath } from '../link.js';
 import { processingAt, dbMove, LOUDER, MAX_DB, SERVICE_GAIN_DB } from '../x32/processing.js';
-import { routingAt, linkFault } from '../x32/routing.js';
+import { routingAt, linkFault, linkCarriesOutput } from '../x32/routing.js';
+import { CATALOGUE } from '../x32/catalogue.js';
 import { BUTTONS } from '../companion.js';
 
 const SILENT_DB = -60; // a level at or below this counts as off, so bringing it back isn't a "raise"
@@ -118,6 +119,49 @@ function checkProcessing(change, s, { current, serviceLock, lim }) {
   };
 }
 
+/** Why a fader or send level is too high, or goes up too far at once; null when it's fine. */
+function levelFault(v, current, topDb, lim, what) {
+  if (v > dbToFader(topDb) + 1e-6) return `Above ${topDb > 0 ? '+' : ''}${topDb} dB, the limit for a ${what} on this console.`;
+  if (current === undefined || faderToDb(current) <= SILENT_DB) return null;
+  const rise = faderToDb(v) - faderToDb(current);
+  return rise > lim.stepMaxDb + 1e-6 ? `Raises the level by ${Math.round(rise)} dB at once; the limit is ${lim.stepMaxDb} dB.` : null;
+}
+
+/** Anything else in the catalogue (src/x32/catalogue.js), by its scale and risk level. */
+function checkListed(change, e, { current, serviceLock, lim, get }) {
+  const no = reason => ({ ok: false, reason });
+  const { def } = e;
+  const v = change.value;
+  const gain = def.group === 'gain';
+  if (e.level === 'confirm' && serviceLock) return no("This isn't changed while the service is on.");
+  if (current === undefined) return no("Its value now hasn't been read from the desk yet.");
+  const top = def.choices ? def.choices.length : def.mask ? 1 << def.mask : def.count;
+  if (def.type === 's') { if (typeof v !== 'string' || !NAME_OK.test(v)) return no('A name is at most 12 plain characters (letters, digits, spaces, punctuation).'); }
+  else if (top ? !Number.isInteger(v) || v < 0 || v >= top : typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) return no(`That isn't a value the X32 has for ${def.what}.`);
+  if (def.level) {
+    const fault = levelFault(v, current, e.kind === 'main' ? lim.mainMaxDb : lim.faderMaxDb, lim, def.what);
+    if (fault) return no(fault);
+  }
+  const move = def.dec ? dbMove(def, current, v) : null;
+  const most = Math.min(lim.stepMaxDb, gain && serviceLock ? SERVICE_GAIN_DB : MAX_DB);
+  if (move !== null && Math.abs(move) > most + 1e-4) return no(`Moves it ${Math.round(Math.abs(move) * 10) / 10} dB; the most in one plan is ${most} dB${gain && serviceLock && most === SERVICE_GAIN_DB ? ' while the service is on' : ''}.`);
+  // An output's delay also reaches the other desk when the output travels on the link.
+  if (e.strip === 'out' && change.console === 'foh') {
+    const fault = linkCarriesOutput(get || (() => undefined), e.n);
+    if (fault) return no(fault);
+  }
+  // Make-up gain on a whole mix makes everything in it louder.
+  const loud = e.setting === 'comp_makeup' && move > 0;
+  const tick = e.level === 'confirm' || gain || loud;
+  return {
+    ok: true,
+    type: def.type,
+    kind: def.group ?? (e.kind.startsWith('c:') ? 'other' : e.kind),
+    needsConfirm: tick || lim.confirm.includes(def.group ?? e.kind),
+    ...(tick ? { confirmText: loud ? 'makes a whole mix louder' : gain ? "changes an aux in's trim, which everything after it hears" : `changes ${e.strip === 'out' ? 'an output' : 'what controls or feeds a strip'}${e.note ? `: ${e.note}` : ''}` } : {})
+  };
+}
+
 /**
  * The patch: inputs, outputs, tap points and what goes to main L/R. Always with the tick, never while
  * the service lock is on, and never the link between the desks (linkFault).
@@ -160,6 +204,8 @@ export function check(change, { current, serviceLock = false, limits, phantomCha
   if (proc) return checkProcessing(change, proc, { current, serviceLock, lim });
   const route = routingAt(change.path);
   if (route) return checkRouting(change, route, { current, serviceLock, get: planned || get });
+  const listed = CATALOGUE.get(change.path);
+  if (listed) return checkListed(change, listed, { current, serviceLock, lim, get: planned || get });
   const rule = ALLOWED.find(r => r.re.test(change.path));
   if (!rule) return { ok: false, reason: `${change.path} isn't on the list of settings the bridge may change.` };
   const type = rule.type || (change.path.endsWith('/on') ? 'i' : 'f');
@@ -173,13 +219,8 @@ export function check(change, { current, serviceLock = false, limits, phantomCha
     if (v !== 0 && v !== 1) return { ok: false, reason: 'An on/off setting must be 0 or 1.' };
   } else {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) return { ok: false, reason: 'A level must be between 0 and 1.' };
-    const isMainOrMatrix = rule.kind === 'main' || rule.kind === 'matrix';
-    const topDb = isMainOrMatrix ? lim.mainMaxDb : lim.faderMaxDb;
-    if (v > dbToFader(topDb) + 1e-6) return { ok: false, reason: `Above ${topDb > 0 ? '+' : ''}${topDb} dB, the limit for a ${rule.what} on this console.` };
-    if (current !== undefined && faderToDb(current) > SILENT_DB) {
-      const rise = faderToDb(v) - faderToDb(current);
-      if (rise > lim.stepMaxDb + 1e-6) return { ok: false, reason: `Raises the level by ${Math.round(rise)} dB at once; the limit is ${lim.stepMaxDb} dB.` };
-    }
+    const fault = levelFault(v, current, rule.kind === 'main' || rule.kind === 'matrix' ? lim.mainMaxDb : lim.faderMaxDb, lim, rule.what);
+    if (fault) return { ok: false, reason: fault };
   }
 
   if (rule.kind === 'phantom' && lim.phantomLocked.length) {

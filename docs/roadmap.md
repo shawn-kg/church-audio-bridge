@@ -122,7 +122,9 @@ Smaller items from earlier work, not yet started:
 
 One day, asking the AI for anything the X32 can do over OSC should work: every channel, bus, matrix, DCA, effect, routing and console setting. Features 1–4 are steps toward this, and each one widens what the AI may touch.
 
-Today the bridge reads about 2,700 settings on FOH and 2,500 on the monitor desk, but the AI can only change a short list of them (mutes, levels, sends, names, colours, scenes).
+**First version built 2027-01-02, simulator only.** `src/x32/catalogue.js` lists about 3,000 more addresses with their words, scale and risk level: EQ on aux ins, effects returns, buses, matrices, main and mono; compressors on mixes; pan, polarity, delay and key filters; DCA and mute group membership; effects returns and their sends; matrix sends; output delay. An address that isn't listed is refused. They're read from the desk when asked for, not mirrored.
+
+Still to add, because there's no list of values to trust yet: the effects racks' own settings, stage-box preamps, bus and matrix links, the automixer, talkback, oscillator, solo, the recorder, cues and snippets. Inserts stay off limits.
 
 How it would work:
 
@@ -187,14 +189,14 @@ Routing not read yet: output delays, the AES/EBU and recorder outputs, bus and m
 - Which DCAs and mute groups each channel belongs to
 - The scene list: names, notes and which slots are used
 
-### Not read at all yet
+### Not covered yet
 
-- EQ on aux ins, buses, matrices and main, and the gate filter and compressor filter
-- Pan and balance, and sends to the mono/centre bus
 - The eight effects racks (type and every parameter)
-- Changing DCA and mute-group membership
+- Stage-box preamps, bus and matrix links
 - Talkback, oscillator, solo and monitoring, the USB recorder, automixer
-- Show file cues and snippets, console preferences and network settings
+- Show file cues and snippets
+
+Never: 48V from Ask, console preferences and network settings, the link between the desks, monitor channel 7, inserts.
 
 ## Decisions made 2027-01-02 (owner)
 

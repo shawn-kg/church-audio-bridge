@@ -30,6 +30,8 @@ What the owner saw at church on 2026-12-19, and what changed:
 | Stream Deck presses didn't work; Companion asked for a certificate | Companion's **HTTPS** server was turned on; the bridge needs only the **HTTP API** (on by default, same port as Companion's page). Also, Companion answers 204 "No control" for an empty location and the bridge took that as success | Plain errors for: no button there, HTTP API off, wrong address, https. **Test Companion** button in Settings (presses nothing). Setup guide corrected |
 
 At church next time:
+- **Settings on mixes:** ask "what's the EQ on bus 5?", compare with the desk, then a small change and Undo. Check one pan and one delay time as well: their scales come from the protocol notes too.
+- **The backup AI (Groq):** ask it a question with Gemini's key taken out. The bridge now sends about 6,000 tokens with every step, and Groq's free limit per minute may be too small for that.
 - **Routing, with the speakers down and no one on stage:** "patch channel 11 to input 12", check the desk, Undo. Then try to change AES50 A from Ask and check it's refused.
 - **Gain and EQ, on a spare channel first:** note channel 11's EQ and gain, ask for "EQ band 2 on channel 11 down 3 dB at 400 Hz", "low cut on channel 11 at 100 Hz" and "gain on channel 11 up 2", and check the desk shows exactly those numbers. Then Undo each. The value scales come from the published protocol notes, not from a real desk.
 - **Names and routes, with the AI on and then off:** "mute Visual Comp" and "mute aux 5 and 6" should plan aux ins 5 and 6 only; "do the keys go to the mains?" (AI only) should name the subgroup. Read each plan before Apply.
@@ -58,6 +60,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
+| 2027-01-02 | The catalogue behind "any X32 command": EQ and compressors on mixes, pan, delay, polarity, DCA and mute group membership, effects returns, matrix sends | shawn-kg/church-audio-bridge#16 |
 | 2027-01-02 | Routing from Ask, the input patch included, with the signal before and after in the plan; scenes with routing are saved only once everything read back. The link between the desks and monitor channel 7 stay refused | shawn-kg/church-audio-bridge#15 |
 | 2027-01-02 | Turn on Waves from Ask or Start up: one plan, then messages on SuperRack, the USB card and channels 8–16 | shawn-kg/church-audio-bridge#14 |
 | 2027-01-02 | Preamp gain, trim, low cut, EQ, gate and compressor from Ask, with the owner's limits, and copying between channels. They're also mirrored now, so EQ changes made at the desk show in History, snapshots and the weekly summary | shawn-kg/church-audio-bridge#13 |

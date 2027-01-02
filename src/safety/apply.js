@@ -24,7 +24,8 @@ const pad = n => String(n).padStart(3, '0');
 const sceneBase = n => `/-show/showfile/scene/${pad(n)}`;
 // Names come back from some firmware padded with spaces or NULs: compare what's visible.
 const text = v => String(v).replace(/[\s\0]+$/, '');
-const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.002
+// (A delay time has 5,000 steps, so it needs a closer look than a fader.)
+const same = (a, b, path = '') => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < (path.endsWith('/delay/time') ? 1e-4 : 0.002)
   : typeof a === 'string' && typeof b === 'string' ? text(a) === text(b) : a === b);
 
 /**
@@ -37,11 +38,11 @@ export async function readUntil(client, path, want, { tries = 3, gapMs = 300 } =
   for (let i = 0; i < tries; i++) {
     if (i) await new Promise(r => setTimeout(r, gapMs * i));
     got = await client.readBack(path);
-    if (same(got, want)) return got;
+    if (same(got, want, path)) return got;
   }
   // The console's own change report may have come in meanwhile.
   const mirrored = client.get(path);
-  return same(mirrored, want) ? mirrored : got;
+  return same(mirrored, want, path) ? mirrored : got;
 }
 
 // Exact, unlike same(): both sides of the comparison came from the desk.
@@ -128,7 +129,7 @@ export class Applier {
       this._save(record); // saved before each write, so undo works even if the bridge stops mid-plan
       client.write(c.path, c.type, c.value);
       const got = await readUntil(client, c.path, c.value);
-      results.push({ ...c, from, landed: same(got, c.value), readBack: got });
+      results.push({ ...c, from, landed: same(got, c.value, c.path), readBack: got });
     }
     this._save(record);
     // Anything not confirmed is read again a little later, so the bridge's copy (and the page)
@@ -303,11 +304,11 @@ export class Applier {
       // still hold the old value, and Undo would wrongly think someone had changed it since.
       const asked = await client.readBack(c.path);
       const now = asked === undefined ? client.get(c.path) : asked;
-      if (same(now, c.from)) { results.push({ ...c, status: 'already', why: 'It already had its earlier value.' }); continue; }
-      if (!same(now, c.to)) { results.push({ ...c, status: 'skipped', why: 'It was changed again since, so it was left alone.' }); continue; }
+      if (same(now, c.from, c.path)) { results.push({ ...c, status: 'already', why: 'It already had its earlier value.' }); continue; }
+      if (!same(now, c.to, c.path)) { results.push({ ...c, status: 'skipped', why: 'It was changed again since, so it was left alone.' }); continue; }
       client.write(c.path, c.type, c.from);
       const got = await readUntil(client, c.path, c.from);
-      const ok = same(got, c.from);
+      const ok = same(got, c.from, c.path);
       if (!ok) this._recheck(c.console, c.path);
       results.push({ ...c, status: ok ? 'restored' : 'failed' });
     }

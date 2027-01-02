@@ -7,9 +7,10 @@ import fs from 'node:fs';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { describe, formatValue, categoryOf, mirroredParams } from './x32/params.js';
+import { CATALOGUE } from './x32/catalogue.js';
 
 const KIND = new Map(mirroredParams({ headamps: true }).map(p => [p.path, p.kind]));
-const kindOf = p => KIND.get(p) || 'other';
+const kindOf = p => KIND.get(p) || CATALOGUE.get(p)?.kind || 'other';
 
 export class History extends EventEmitter {
   /**

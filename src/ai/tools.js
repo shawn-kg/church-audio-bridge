@@ -21,6 +21,7 @@ import { CHANNELS, IN_EARS, WEDGES, MATRICES, P16S, AES50_LINK, P16_CONSOLE } fr
 import { busLinks } from '../levels.js';
 import { PROCESSING, GAIN, PARTS, processingPath, channelProcessing, encodeSetting, decodeSetting, formatSetting, MAX_DB, SERVICE_GAIN_DB } from '../x32/processing.js';
 import { pointPath, valueOf, pathChanges, routingAt, VALUES } from '../x32/routing.js';
+import { CATALOGUE, entriesOf, entryFor, entryWords, entryValue, ON_WORDS, EXTRA_SETTINGS, EXTRA_CHOICES } from '../x32/catalogue.js';
 import { BUTTONS, parseLocation } from '../companion.js';
 import { planLink, movesTogether, linkPath, oddOf } from '../link.js';
 
@@ -37,7 +38,8 @@ const BUS = { type: 'integer', minimum: 1, maximum: 16 };
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 
 const EVERYDAY = ['mute', 'unmute', 'fader', 'send_on', 'send_off', 'send_level', 'name', 'color'];
-const CHOICES = [...new Set(Object.values(PROCESSING).flatMap(d => d.choices || []))];
+const CHOICES = [...new Set([...Object.values(PROCESSING).flatMap(d => d.choices || []), ...EXTRA_CHOICES])];
+const TARGET = '(ch/([1-9]|[12]\\d|3[0-2])|auxin/[1-8]|fxrtn/[1-8]|bus/([1-9]|1[0-6])|dca/[1-8]|mtx/[1-6]|main|mono|out/([1-9]|1[0-6])|mute_group/[1-6])';
 
 export const TOOLS = [
   {
@@ -63,6 +65,12 @@ export const TOOLS = [
     kind: 'read',
     description: 'Up to 4 input channels: preamp gain, trim, low cut, the four EQ bands, gate and compressor, every setting in its own units. Use it before proposing any of them.',
     input_schema: obj({ console: CONSOLE, channels: { type: 'array', items: CHANNEL, minItems: 1, maxItems: 4 } }, ['console', 'channels'])
+  },
+  {
+    name: 'read_strip',
+    kind: 'read',
+    description: 'The finer settings of one strip, read from the desk now, in their own units: EQ and compressor of a bus, matrix, main, mono, aux in or effects return; pan, polarity, delay, key filters and DCA and mute group membership of a channel; matrix sends; output delay. Use it before proposing any of them.',
+    input_schema: obj({ console: CONSOLE, target: { type: 'string', pattern: `^${TARGET}$`, description: 'bus/5, mtx/1, main, auxin/5, fxrtn/1, ch/13, out/3' } }, ['console', 'target'])
   },
   {
     name: 'get_mix',
@@ -140,10 +148,12 @@ export const TOOLS = [
         maxItems: 40,
         items: obj({
           console: CONSOLE,
-          target: { type: 'string', pattern: '^(ch/([1-9]|[12]\\d|3[0-2])|auxin/[1-8]|bus/([1-9]|1[0-6])|dca/[1-8]|mtx/[1-6]|main|mute_group/[1-6])$', description: 'ch/13, auxin/5, bus/5, dca/2, mtx/3, main or mute_group/3' },
-          setting: { type: 'string', enum: [...EVERYDAY, 'gain', ...Object.keys(PROCESSING), 'copy_processing'], description: 'For a mute group, mute turns the group on and unmute turns it off. send_* need a channel target and bus. name needs name; color needs color. gain to comp_mix need a channel target; eq_type, eq_hz, eq_gain and eq_q also need band. copy_processing copies parts of from_channel onto the target channel.' },
-          band: { type: 'integer', minimum: 1, maximum: 4, description: 'The EQ band, 1 (low) to 4 (high)' },
-          value: { type: 'number', minimum: -80, maximum: 20000, description: `For gain and processing: ${Object.entries({ gain: GAIN, ...PROCESSING }).filter(([, d]) => !d.choices).map(([k, d]) => `${k} ${Math.min(d.min, d.max)} to ${Math.max(d.min, d.max)}${d.unit ? ` ${d.unit}` : ''}`).join(', ')}` },
+          target: { type: 'string', pattern: `^${TARGET}$`, description: 'ch/13, auxin/5, fxrtn/1 (an effects return), bus/5, dca/2, mtx/3, main, mono, out/3 (an XLR output, for delay) or mute_group/3' },
+          setting: { type: 'string', enum: [...EVERYDAY, 'gain', ...Object.keys(PROCESSING), 'copy_processing', ...EXTRA_SETTINGS], description: 'For a mute group, mute turns the group on and unmute turns it off. send_* need a channel target and bus. name needs name; color needs color. gain and the gate need a channel target. EQ works on every strip, the compressor on channels, buses, matrices, main and mono: call read_strip first for anything but a channel. matrix_send_* (from a bus or main) need matrix. dcas and mute_groups need groups: the full list it should belong to. eq_type, eq_hz, eq_gain and eq_q also need band. copy_processing copies parts of from_channel onto the target channel.' },
+          band: { type: 'integer', minimum: 1, maximum: 6, description: 'The EQ band: 1 to 4 on channels, aux ins and effects returns, 1 to 6 on buses, matrices, main and mono' },
+          matrix: { type: 'integer', minimum: 1, maximum: 6 },
+          groups: { type: 'array', maxItems: 8, items: { type: 'integer', minimum: 1, maximum: 8 }, description: 'For dcas (1-8) and mute_groups (1-6): every group it should be in; an empty list takes it out of all' },
+          value: { type: 'number', minimum: -100, maximum: 20000, description: `pan and send_pan -100 (left) to 100 (right), delay_ms 0.3 to 500. For gain and processing: ${Object.entries({ gain: GAIN, ...PROCESSING }).filter(([, d]) => !d.choices).map(([k, d]) => `${k} ${Math.min(d.min, d.max)} to ${Math.max(d.min, d.max)}${d.unit ? ` ${d.unit}` : ''}`).join(', ')}` },
           choice: { type: 'string', enum: CHOICES, description: `on or off for low_cut, eq, gate and comp. ${Object.entries(PROCESSING).filter(([, d]) => d.choices && d.choices.length !== 2).map(([k, d]) => `${k}: ${d.choices.join(', ')}`).join('. ')}` },
           from_channel: CHANNEL,
           parts: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'string', enum: Object.keys(PARTS) } },
@@ -444,6 +454,20 @@ function getProcessing({ console: cid, channels }, ctx) {
   };
 }
 
+function readStrip({ console: cid, target }, ctx) {
+  const c = need(ctx.consoles, cid);
+  const list = entriesOf(target);
+  if (!list.length) throw new ToolError(`There is nothing more to read on ${target}. Use get_channels or get_mix.`);
+  const settings = {};
+  const unread = [];
+  for (const e of list) {
+    const v = c.get(e.path);
+    const id = e.key ? `${e.setting} ${e.setting.startsWith('eq_') ? 'band' : e.setting.startsWith('matrix') ? 'matrix' : 'bus'} ${e.key}` : e.setting;
+    if (v === undefined) unread.push(id); else settings[id] = entryValue(e, v);
+  }
+  return { console: cid, target, settings, ...(unread.length ? { did_not_answer: unread } : {}) };
+}
+
 function getMix({ console: cid, bus }, ctx) {
   const c = need(ctx.consoles, cid);
   const links = busLinks(c);
@@ -575,6 +599,10 @@ export function resolveChange(rq, consoles) {
   const label = `${CONSOLE_LABEL[rq.console]}: ${rq.target}${rq.bus ? ` → bus ${rq.bus}` : ''}`;
   const no = reason => ({ refused: { what: label, reason } });
   if (!isOnline(c)) return no(`The ${CONSOLE_LABEL[rq.console]} isn't connected.`);
+  const listed = entryFor(rq);
+  if (listed) return resolveListed(rq, c, listed, no);
+  if (rq.setting.startsWith('eq_') && kind !== 'ch') return no(rq.band ? `There is no EQ band ${rq.band} on ${rq.target}.` : 'Say which EQ band.');
+  if (['fxrtn', 'mono', 'out'].includes(kind) || EXTRA_SETTINGS.includes(rq.setting)) return no(`The bridge doesn't have ${rq.setting} on ${rq.target}${rq.setting.startsWith('matrix') && !rq.matrix ? ' (say which matrix)' : rq.setting.startsWith('send') && !rq.bus ? ' (say which bus)' : ''}.`);
   if (rq.setting === 'name' || rq.setting === 'color') return resolveLabel(rq, c, kind, n, no);
   if (!EVERYDAY.includes(rq.setting)) return resolveProcessing(rq, c, kind, n, no);
   const sendSetting = rq.setting.startsWith('send_');
@@ -630,6 +658,40 @@ export function resolveChange(rq, consoles) {
       reason: `Asked for: ${rq.reason}`
     }
   };
+}
+
+/** A setting from the catalogue: buses, matrices, main, effects returns, and the finer channel settings. */
+function resolveListed(rq, c, e, no) {
+  const cur = c.get(e.path);
+  const { def } = e;
+  if (rq.console === 'mon' && e.target === 'ch/7') return no("The monitor X32's channel 7 is the booth talkback; the bridge never changes it.");
+  if (cur === undefined) return no("The desk didn't answer when asked for its value now, so it can't be changed. Try again.");
+  let value;
+  if (rq.setting in ON_WORDS) value = ON_WORDS[rq.setting];
+  else if (def.mask) {
+    if (!rq.groups) return no('Give groups: every group it should be in.');
+    if (rq.groups.some(g => g > def.mask)) return no(`There are ${def.mask} ${def.what}.`);
+    value = rq.groups.reduce((m, g) => m | (1 << (g - 1)), 0);
+  } else if (def.level) {
+    if ((rq.value_db === undefined) === (rq.change_db === undefined)) return no('Give either value_db or change_db for a level.');
+    if (rq.change_db !== undefined && faderToDb(cur) < -89) return no('It is all the way down, so give the level to set (value_db) rather than a change.');
+    const target = rq.value_db ?? faderToDb(cur) + rq.change_db;
+    value = quantize(e.path, target <= -90 ? 0 : dbToFader(target));
+  } else if (def.type === 's') {
+    if (typeof rq.name !== 'string') return no('Give the new name.');
+    value = rq.name.trim();
+  } else if (def.count) value = COLORS.findIndex(x => x.id === rq.color);
+  else {
+    if ([rq.value, rq.choice, rq.change_db].filter(x => x !== undefined).length !== 1) return no('Give one of value, choice or change_db.');
+    if (rq.change_db !== undefined && def.unit !== 'dB') return no('change_db is only for settings in dB.');
+    value = encodeSetting(def, rq.choice ?? rq.value ?? decodeSetting(def, cur) + rq.change_db);
+    if (value === undefined) return no(`The X32 has ${def.choices ? def.choices.join(', ') : `${Math.min(def.min, def.max)} to ${Math.max(def.min, def.max)}${def.unit ? ` ${def.unit}` : ''}`} for ${def.what}.`);
+  }
+  const what = entryWords(e, p => c.get(p));
+  const show = v => (def.count ? COLORS[v]?.label ?? '?' : def.type === 's' ? `"${v}"` : entryValue(e, v));
+  if (typeof cur === 'number' ? Math.abs(cur - value) < 1e-5 : cur === value) return { same: { what, reason: `already ${show(value)}` } };
+  const note = e.note && e.level !== 'free' ? ` (${e.note})` : '';
+  return { change: { console: rq.console, path: e.path, value, what: `${cap(CONSOLE_LABEL[rq.console])}: ${what}, ${show(cur)} → ${show(value)}${note}`, reason: `Asked for: ${rq.reason}` } };
 }
 
 /** The preamp behind a channel, when this desk may change it: only FOH's own inputs, one preamp each. */
@@ -910,6 +972,7 @@ const RUN = {
   get_setup: getSetup,
   get_channels: getChannels,
   get_processing: getProcessing,
+  read_strip: readStrip,
   get_mix: getMix,
   get_routing: getRouting,
   get_meters: getMeters,
@@ -947,6 +1010,25 @@ export function runTool(name, input, ctx) {
     if (e instanceof ToolError) return { ok: false, error: e.message };
     throw e;
   }
+}
+
+/** Read from the desks what a plan or tool needs and the bridge doesn't keep a copy of. */
+export async function refreshListed(paths, consoles) {
+  await Promise.all(['foh', 'mon'].map(cid => {
+    const mine = paths.filter(x => x.console === cid && CATALOGUE.has(x.path)).map(x => x.path);
+    return mine.length && isOnline(consoles[cid]) ? consoles[cid].readExtra?.(mine) : null;
+  }));
+}
+
+/** runTool, after reading what the tool needs from the desk. */
+export async function runToolLive(name, input, ctx) {
+  const tool = TOOLS.find(t => t.name === name);
+  if (tool && !validate(tool.input_schema, input ?? {}).length) {
+    const paths = name === 'read_strip' ? entriesOf(input.target).map(e => ({ console: input.console, path: e.path }))
+      : name === 'propose_changes' ? (input.changes ?? []).map(rq => ({ console: rq.console, path: entryFor(rq)?.path })).filter(x => x.path) : [];
+    if (paths.length) await refreshListed(paths, ctx.consoles);
+  }
+  return runTool(name, input, ctx);
 }
 
 /** The tool list as an AI provider wants it (name, description, input schema). */

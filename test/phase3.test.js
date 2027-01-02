@@ -34,7 +34,7 @@ test('rules: allowed settings pass, everything else is refused', () => {
   assert.match(check({ console: 'foh', path: '/ch/13/config/name', value: 'A name too long' }).reason, /12 plain characters/);
   assert.equal(check({ console: 'foh', path: '/dca/3/config/color', value: 2 }).ok, true);
   assert.match(check({ console: 'foh', path: '/ch/13/config/color', value: 16 }).reason, /16/);
-  assert.match(check({ console: 'foh', path: '/fxrtn/01/config/name', value: 'x' }).reason, /isn't on the list/);
+  assert.match(check({ console: 'foh', path: '/fxrtn/01/config/icon', value: 1 }).reason, /isn't on the list/);
   assert.match(check({ console: 'foh', path: '/ch/13/mix/fader', value: dbToFader(8) }).reason, /limit/);
   assert.match(check({ console: 'foh', path: '/ch/13/mix/fader', value: dbToFader(0) }, { current: dbToFader(-20) }).reason, /20 dB at once/);
   assert.match(check({ console: 'foh', path: '/ch/13/mix/on', value: 2 }).reason, /0 or 1/);

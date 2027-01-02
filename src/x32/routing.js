@@ -117,3 +117,13 @@ export function pathChanges(c, edits, nameOf = () => null) {
   }
   return out;
 }
+
+/** Why an output's own settings are off limits on FOH: the link to the monitor desk carries it. Null when it doesn't. */
+export function linkCarriesOutput(get, n) {
+  for (let slot = 1; slot <= 48; slot++) {
+    const s = aes50Slot({ get }, 'A', slot);
+    if (!s) return "The AES50 link's patch hasn't been read from the desk yet.";
+    if (s.kind === 'OUT' && s.n === n) return `The AES50 link between the two desks is never changed by the bridge, and this output feeds slot ${slot} of it.`;
+  }
+  return null;
+}
