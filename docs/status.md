@@ -2,7 +2,10 @@
 
 _Read this first in every session; update it in every pull request. Newest entries at the top of "Recent work"._
 
-## Where things stand (2026-12-30)
+## Where things stand (2027-01-02)
+
+- **The rest of the roadmap is a stack of eight pull requests** (simulator only; no real desk, Companion, SuperRack or hosted AI tried): #12 Start up buttons, #14 Waves, #13 processing, #15 routing, #16 any X32 command, #17 flows, #18 self-test and restore, #19 Ask page polish. Merge them in that order with merge commits, not squash, so each one's base stays in the next one's history.
+- Not built: the effects racks, stage-box preamps, bus and matrix links, automixer, talkback, snippets (no trusted list of values yet), and the two audio explorer site items (another repository).
 
 - Phases 4.0–4.6 are done: live view, Start up, Levels, Troubleshoot, Ask (simple reader plus Gemini/Groq), names, colours, scenes, one plan for both consoles, 5-hour PIN session, Muted/Unmuted wording.
 - **First church test done (2026-12-19), with the real X32s.** It found the problems fixed in "Church test fixes" below; those fixes are tested against the simulator only and need trying at church again.
@@ -11,7 +14,7 @@ _Read this first in every session; update it in every pull request. Newest entri
 - **The page is now four sections** (2026-12-26, simulator only): a side menu (a Menu button on phones) with **Ask, Status, History, Settings**. Ask opens first and is a conversation: every reply is a message, a plan sits inside its reply with PIN and Apply, the result and Undo come back as the next message, and the conversation survives a reload (plans don't). Start up and Something wrong? (the old Troubleshoot) are folding panels above the conversation; plans built there go into the conversation. Status has the console cards, the channel list (folded by default) and Levels with its faders. The header always shows both consoles and the lock state. Design `docs/superpowers/specs/2026-12-26-ask-at-centre-design.md`, plan `docs/superpowers/plans/2026-12-26-ask-at-centre.md`.
 - **Linking two channels from Ask** (2026-12-26, simulator only): "link the keys", "unlink 17 and 18". The plan says what the desk will overwrite, from its own link preferences, and always needs the tick. Both channels are saved first and Undo puts them back (never 48V or inserts). Levels shows a linked pair once.
 - **Ask knows every named strip and each channel's route to the mains** (2026-12-30, simulator only, no hosted AI tried): at church it muted the aux keys when asked for the aux inputs "Visual Comp", and said the keys didn't reach the mains when they go through a subgroup. Causes: `get_setup` listed no aux ins, buses, DCAs or matrices, and `get_channels` gave only the direct main L/R switch. Both now carry them (`main_route`), and the simple reader finds those strips by name, reads "aux 5 and 6" as aux ins, and asks when a name is on two kinds of strip.
-- 156 tests pass locally on Node 22 (CI runs Node 20 and 22 on Linux, Node 22 on macOS).
+- 182 tests pass locally on Node 22 (CI runs Node 20 and 22 on Linux, Node 22 on macOS).
 
 ## Church test fixes (2026-12-21), to try at church
 
@@ -30,6 +33,8 @@ What the owner saw at church on 2026-12-19, and what changed:
 | Stream Deck presses didn't work; Companion asked for a certificate | Companion's **HTTPS** server was turned on; the bridge needs only the **HTTP API** (on by default, same port as Companion's page). Also, Companion answers 204 "No control" for an empty location and the bridge took that as success | Plain errors for: no button there, HTTP API off, wrong address, https. **Test Companion** button in Settings (presses nothing). Setup guide corrected |
 
 At church next time:
+- **Start with Settings → Check everything**, and write down anything it marks Problem or Look.
+- **Going back to a snapshot:** take one on History, move a spare channel's fader and mute it, then restore levels from that snapshot and check the desk. Undo.
 - **Settings on mixes:** ask "what's the EQ on bus 5?", compare with the desk, then a small change and Undo. Check one pan and one delay time as well: their scales come from the protocol notes too.
 - **The backup AI (Groq):** ask it a question with Gemini's key taken out. The bridge now sends about 6,000 tokens with every step, and Groq's free limit per minute may be too small for that.
 - **Routing, with the speakers down and no one on stage:** "patch channel 11 to input 12", check the desk, Undo. Then try to change AES50 A from Ask and check it's refused.
@@ -44,13 +49,12 @@ At church next time:
 ## Next
 
 0. **Ask the owner: are Aux In 5–6 still Spotify, or Visual Comp now?** Start up, Levels, the "Spotify off" example and the word "Spotify" in Ask all have 5–6 fixed as Spotify, so Start up mutes them when Spotify isn't ticked.
-1. **Carry on going through the roadmap with the owner** (`docs/roadmap.md`, "Going through the roadmap"): start at 3, scenes with routing (how far may the AI change routing?). The owner has dropped the rule against the AI changing EQ, gain, gate and compressor; the code still refuses them until feature 4 is designed. After routing: processing, flows and the small items, each with how it fits Ask and its panels. Waves is decided: the Stream Deck button does it all.
+1. **Merge the stack** (order above), then update the Mac mini outside a service.
 2. **Church test again** (owner, at church): the new page on a phone at the desk (Ask, both panels, Levels on Status, the Menu button), the fixes above, plus what wasn't reached last time:
    - moving a fader and pressing a mute on each desk shows on the page within a few seconds (the monitor desk is on Wi-Fi);
    - the bridge reports SuperRack as running when it's open (it looks for a process named "SuperRack Performer");
    - the Waves button in Settings points at the right Stream Deck button, and whether that button opens SuperRack itself.
-3. Waves from Ask (`docs/roadmap.md`, feature 1): an always-visible Turn on Waves button in Start up (the owner couldn't find today's, which only appears after ticking Use Waves) and the phrase in Ask; the Stream Deck button opens SuperRack. One pull request.
-4. Then the roadmap's order, each needing its decision first: scenes with routing, processing, Ask at the centre with flows.
+3. After church: fix what differs on the real desks before adding more. Then flows with several steps and moving Start up and Troubleshoot onto flows (`docs/roadmap.md`, Flows).
 
 Also at church: set up the weekly summary email (`docs/church-setup.md`, Weekly summary email) and check the test email arrives. It has only been tested against a fake mail server.
 
@@ -60,6 +64,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
+| 2027-01-02 | Ask page polish: lock line above the question box, phone keyboard and menu, waiting fixes put away by themselves, a quieter status line for screen readers | shawn-kg/church-audio-bridge#19 |
 | 2027-01-02 | Settings → Check everything (install-day self-test) and History → Go back to a snapshot (a plan, by parts, within the usual limits) | shawn-kg/church-audio-bridge#18 |
 | 2027-01-02 | Flows: a request applied 3 times is offered as a button; Add a button in Start up, Something wrong? and Levels. A button builds the same plan each time, without AI, and can ask whose in-ear or which channel | shawn-kg/church-audio-bridge#17 |
 | 2027-01-02 | The catalogue behind "any X32 command": EQ and compressors on mixes, pan, delay, polarity, DCA and mute group membership, effects returns, matrix sends | shawn-kg/church-audio-bridge#16 |

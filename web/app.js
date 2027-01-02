@@ -90,8 +90,18 @@
 
   /* ---------- sections (the side menu) and the two panels on Ask ---------- */
   const SECTIONS = ['ask', 'status', 'history', 'setup'];
-  const setMenu = open => { document.body.classList.toggle('menu-open', open); $('#menu-btn').setAttribute('aria-expanded', open); };
-  $('#menu-btn').addEventListener('click', () => setMenu(!document.body.classList.contains('menu-open')));
+  /** The phone menu: the page behind it can't be reached while it's open, and focus goes in and comes back. */
+  function setMenu(open) {
+    if (open === document.body.classList.contains('menu-open')) return;
+    document.body.classList.toggle('menu-open', open);
+    $('#menu-btn').setAttribute('aria-expanded', open);
+    for (const part of ['.top', '.content']) $(part).inert = open;
+    (open ? $('#menu .tab.on') : $('#menu-btn')).focus();
+  }
+  $('#menu-btn').addEventListener('click', () => setMenu(true));
+  $('#menu-close').addEventListener('click', () => setMenu(false));
+  // Turned to a width where the menu is a column: nothing to close any more.
+  matchMedia('(min-width: 820px)').addEventListener('change', () => setMenu(false));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
   document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
   function showTab(t) {
@@ -121,6 +131,8 @@
     d.addEventListener('toggle', () => {
       localStorage.setItem(`panel-${id}`, d.open ? 'open' : 'closed');
       if (d.open && tab === 'ask') (id === 'startup' ? loadStartup : loadTroubleshoot)();
+      // Folding the panel stops its check; opening it again picks it up.
+      if (id === 'trouble' && d.open && tab === 'ask' && query && !tsTimer) runCheck();
     });
   }
   /** Show Ask with one of its panels unfolded and in view. */
@@ -135,6 +147,8 @@
     document.querySelectorAll('.seg[data-console]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
     loadChannels();
   }));
+
+  const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 
   /* ---------- console cards ---------- */
   function renderConsoles(status) {
@@ -151,14 +165,22 @@
       card.append(el('div', 'detail', `Last heard ${ago(c.lastHeard)} · ${c.mirrored} of ${c.total} settings mirrored`));
       box.append(card);
     }
+    const ls = status.lock;
+    $('#ask-lock').hidden = !ls?.on;
+    if (ls?.on) setText($('#ask-lock'), 'Live-service lock is on: every change needs the tick.');
+    // Screen readers read this line out when it's rebuilt, so only rebuild it when something changed.
     const line = $('#status-line');
-    line.replaceChildren();
-    status.consoles.forEach((c, i) => {
-      if (i) line.append(document.createTextNode(' · '));
-      const item = el('span', 'item');
-      item.append(el('span', `dot ${c.status}`), document.createTextNode(` ${c.label.replace(/ X32$/, '')} ${WORD[c.status] || c.status}`));
-      line.append(item);
-    });
+    const now = status.consoles.map(c => `${c.label} ${c.status}`).join();
+    if (line.dataset.now !== now) {
+      line.dataset.now = now;
+      line.replaceChildren();
+      status.consoles.forEach((c, i) => {
+        if (i) line.append(document.createTextNode(' · '));
+        const item = el('span', 'item');
+        item.append(el('span', `dot ${c.status}`), document.createTextNode(` ${c.label.replace(/ X32$/, '')} ${WORD[c.status] || c.status}`));
+        line.append(item);
+      });
+    }
     if (status.needsSetup && tab !== 'setup') showTab('setup');
   }
 
@@ -189,6 +211,7 @@
   let startup = null; // { groups, buttons, lock }
   let service = 'English';
   let plan = null;
+  let applying = false; // a plan is being sent to the desks
   const picked = new Set();
   const START_BUTTONS = [['loadSunday', 'Load Sunday Scene'], ['englishEars', 'Load English Ears'], ['malayalamEars', 'Load Malayalam Ears']];
 
@@ -389,12 +412,12 @@
       p = await api('/api/plans', { method: 'POST', body: JSON.stringify({ groups: [...picked], service, waves: $('#waves').checked }) });
     } catch (e) { alert(e.message); return; }
     afterApply = null;
-    planFrom('startup', p, 'Start up');
+    planFrom('startup', p, 'Start up', `Here's the ${service} start-up plan.`);
   });
 
   /** A plan built in a panel on Ask: it goes into the conversation, and the panel folds away. */
-  function planFrom(panel, p, from) {
-    const d = planReply(p, from, `${p.title}: here's the plan. Nothing has changed yet.`);
+  function planFrom(panel, p, from, say = `${p.title}: here's the plan. Nothing has changed yet.`) {
+    const d = planReply(p, from, say);
     $(`#panel-${panel}`).open = false;
     toNewest(d);
   }
@@ -486,11 +509,12 @@
 
   $('#apply-form').addEventListener('submit', async ev => {
     ev.preventDefault();
-    if (!plan || !plan.changes.length) return;
+    if (applying || !plan || !plan.changes.length) return;
     const f = ev.target;
     const msg = $('#apply-msg');
     msg.className = 'msg';
     msg.textContent = 'Applying…';
+    applying = true; // its own changes mustn't put a waiting fix away
     try {
       const r = await act(`/api/plans/${plan.id}/apply`, { confirmLive: f.confirmLive.checked });
       msg.textContent = '';
@@ -509,6 +533,7 @@
       if (afterApply) afterApply();
       if (r.landed && r.results.some(x => x.action === 'deckPress' && x.button === 'waves')) followWaves();
     } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
+    applying = false;
   });
 
   function showResult(r) {
@@ -586,8 +611,11 @@
   let query = null;
   let tsTimer = null;
   const BADGE = { ok: 'OK', problem: 'Problem', warn: 'Look', check: 'By hand', unknown: '…' };
+  // One request, however many places ask for the list at once.
+  let tsLoading = null;
+  const loadProblems = async () => { ts ??= await (tsLoading ??= api('/api/troubleshoot').finally(() => { tsLoading = null; })); };
   async function loadTroubleshoot() {
-    if (!ts) ts = await api('/api/troubleshoot');
+    await loadProblems();
     const box = $('#problems');
     box.replaceChildren();
     for (const p of ts.problems) {
@@ -670,7 +698,7 @@
   /** Open Something wrong? on a check (from a typed question). */
   async function openCheck(q) {
     openPanel('trouble');
-    if (!ts) ts = await api('/api/troubleshoot');
+    await loadProblems();
     const p = ts.problems.find(x => x.id === q.problem);
     if (p) pickProblem(p, q);
   }
@@ -678,7 +706,11 @@
   async function runCheck() {
     clearInterval(tsTimer);
     await check();
-    tsTimer = setInterval(() => { if (panelOpen('trouble') && query) check(); else clearInterval(tsTimer); }, 2000);
+    clearInterval(tsTimer);
+    // Keep looking while the panel is open, or while a fix waits in the conversation: it's put away once it isn't needed.
+    tsTimer = setInterval(() => {
+      if (query && (panelOpen('trouble') || fixWaiting())) { if (!applying) check().catch(() => {}); } else { clearInterval(tsTimer); tsTimer = null; }
+    }, 2000);
   }
   async function check() {
     const r = await api('/api/troubleshoot', { method: 'POST', body: JSON.stringify(query) });
@@ -723,14 +755,15 @@
     showFixes(r);
   }
 
+  const fixWaiting = () => !$('#plan-card').hidden && !!plan?.title?.startsWith('Fix:') && !!$('#plan-card').closest('#ask-thread');
   function dropTsPlan() {
     lastFixes = '';
     retireFix('This fix was for an earlier check, so it was put away. Nothing was changed.');
   }
   /** A troubleshoot fix still waiting in the conversation goes away once its check changes. */
   function retireFix(note) {
+    if (applying || !fixWaiting()) return;
     const card = $('#plan-card');
-    if (card.hidden || !plan?.title?.startsWith('Fix:') || !card.closest('#ask-thread')) return;
     card.closest('.bubble').append(el('p', 'note', note));
     card.hidden = true;
     plan = null;
@@ -884,6 +917,8 @@
     const text = f.text.value.trim();
     if (!text) return;
     f.text.value = '';
+    // On a phone or iPad, put the keyboard away so the reply can be seen.
+    if (matchMedia('(pointer: coarse)').matches) f.text.blur();
     bubble('q', text);
     const reply = bubble('a pending', 'Looking at the consoles… (this can take up to a minute)');
     submit.disabled = true;
@@ -1555,11 +1590,7 @@
     } catch { /* the banner is a nicety; leave it as it was */ }
   }
   const loadAlertsSoon = () => { clearTimeout(alertsTimer); alertsTimer = setTimeout(loadAlerts, 1000); };
-  $('#alerts-open').addEventListener('click', async () => {
-    openPanel('trouble');
-    await loadTroubleshoot();
-    pickProblem(ts.problems.find(p => p.id === 'scan'));
-  });
+  $('#alerts-open').addEventListener('click', () => openCheck({ problem: 'scan' }));
 
   /* ---------- live updates ---------- */
   const events = new EventSource('/api/events');

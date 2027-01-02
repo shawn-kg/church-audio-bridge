@@ -1,0 +1,1 @@
+await osc('/dca/3/on',0);await p.panel-trouble')#panel-trouble').open=true});await p.waitForSelector('#ts-fix:visible');await fix();await p.waitForTimeout(2500);
