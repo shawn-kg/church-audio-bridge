@@ -263,3 +263,9 @@ fieldset.safety legend { padding: 0 6px; font-weight: 600; }
 .form.flow-form .waves-pick { display: flex; flex-direction: row; align-items: center; gap: 8px; }
 .flow-form .waves-pick input { flex: none; }
 #waves-on { margin-top: 8px; }
+
+/* ---------- restore and self-test ---------- */
+#restore-form label, .flow-ask label, .flow-form label { min-width: 0; }
+#restore-form select, .flow-ask select, .flow-form select { width: 100%; max-width: 100%; min-width: 0; }
+#selftest { margin-top: 10px; }
+#selftest-list h3 { margin: 16px 0 4px; }

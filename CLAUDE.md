@@ -51,6 +51,7 @@ and anything learned that the next session needs. Record new decisions in `docs/
 | `src/server.js` | HTTP API and the page's live updates (SSE) |
 | `src/diagnose/path.js`, `src/troubleshoot.js` | Signal-path engine and the Troubleshoot flows |
 | `src/setups.js`, `src/scenes.js`, `src/levels.js` | Start up, Scenes, Levels |
+| `src/restore.js`, `src/selftest.js` | Going back to a snapshot as a plan; Settings → Check everything |
 | `src/flows.js` | Flows: requests saved as buttons (`flows.json` in the data folder) |
 | `src/companion.js`, `src/mac.js` | Stream Deck presses through Companion; Mac checks before Waves |
 | `src/history.js`, `src/schedule.js` | Change log, snapshots, weekly summary |
