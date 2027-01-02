@@ -65,6 +65,9 @@ export async function press(baseUrl, location) {
   try {
     res = await fetch(`${url}/api/location/${where}/press`, { method: 'POST', signal: AbortSignal.timeout(4000) });
   } catch (e) {
+    // Sent but never answered: Companion may well have run the button.
+    const maybe = ['TimeoutError', 'AbortError'].includes(e?.name) || ['ECONNRESET', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT'].includes(e?.cause?.code);
+    if (maybe) throw Object.assign(new Error("Companion didn't answer, so the button may or may not have been pressed. Look at the desk before pressing it again."), { maybe: true });
     throw new Error(unreachable(url, e));
   }
   const why = explain(res.status, where);

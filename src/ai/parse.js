@@ -244,7 +244,12 @@ function processingOf(raw, s0, unnamed) {
   const w = said[0];
   const id = /gain|preamp/.test(w) ? 'gain' : w === 'trim' ? 'trim' : /high|hpf|low/.test(w) ? 'low_cut' : /gate/.test(w) ? 'gate' : /comp/.test(w) ? 'comp' : w === 'eq' ? 'eq' : null;
   if (!id) return no(PROC_HELP);
-  let rest = s.replace(w, ' ');
+  let rest = s.replace(w, ' ').replace(/\s+/g, ' ');
+  // "channels 13 to 24" is a range, not a value. "Channels 13 and 15 to 18" could be either, so ask.
+  const some = '(?:channels|chans|chs|inputs|mics)';
+  const either = rest.match(new RegExp(`\\b${some} \\d+(?:(?:,| and|,? and) ?\\d+)*(?:,| and) ?(\\d+) to (\\d+)\\b(?! ?(?:db|decibels?|hz|hertz))`));
+  if (either && Number(either[2]) > Number(either[1]) && Number(either[2]) <= 32) return no(`Is "${either[1]} to ${either[2]}" channels ${either[1]} to ${either[2]}, or a value? List the channels one by one, or give the unit (dB or Hz).`);
+  rest = rest.replace(new RegExp(`\\b(${some} \\d+) (?:to|through|thru) (\\d+)\\b(?! ?(?:db|decibels?|hz|hertz))`, 'g'), '$1-$2');
   const set = {};
   const take = re => { const m = rest.match(re); if (m) rest = rest.replace(m[0], ' '); return m; };
   if (id === 'gain' || id === 'trim') {

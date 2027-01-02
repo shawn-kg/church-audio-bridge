@@ -57,6 +57,8 @@ export function parseBlock(name) {
  */
 function resolve(c, blockName, k) {
   const b = parseBlock(blockName);
+  // Aux outs 1–6, then the two monitor signals.
+  if (blockName === 'AUX1-6/Mon') return userSource(201 + k);
   if (b.kind === 'other') return { kind: 'other', label: blockName || 'unknown' };
   const n = b.from + k;
   if (b.kind === 'UOUT') {

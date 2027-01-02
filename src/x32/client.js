@@ -50,6 +50,7 @@ export class X32Client extends EventEmitter {
     this.lastHeard = 0;
     this.synced = false;
     this.everSynced = false;
+    this._stale = new Set(); // read before the last dropout, and not again since
     this.filled = false; // EQ, gate and compressor settings read too
     this.timing = {
       ping: 3000, // /xinfo heartbeat
@@ -101,6 +102,8 @@ export class X32Client extends EventEmitter {
 
   /** The mirrored value of one setting, or undefined. */
   get(path) {
+    // EQ, gate and compressor settings are read again after the desk is back online: until then the old value isn't known to hold.
+    if (this._stale.has(path) && isProcessing(this.params.get(path))) return undefined;
     return this.values.has(path) ? this.values.get(path) : this.extra.get(path);
   }
 
@@ -247,7 +250,7 @@ export class X32Client extends EventEmitter {
 
   /** All mirrored values as a plain object (for snapshots). */
   snapshot() {
-    return Object.fromEntries(this.values);
+    return Object.fromEntries([...this.values].filter(([p]) => !(this._stale.has(p) && isProcessing(this.params.get(p)))));
   }
 
   _send(address) {
@@ -325,6 +328,7 @@ export class X32Client extends EventEmitter {
     const had = held.has(msg.address);
     const old = held.get(msg.address);
     held.set(msg.address, value);
+    this._stale.delete(msg.address);
     // Changes are only reported once the first full read is done, so the initial load
     // doesn't flood the history, and only when the value really moved.
     const waiting = this._waiters.get(msg.address);
@@ -357,12 +361,13 @@ export class X32Client extends EventEmitter {
     this.synced = false;
     this.filled = false;
     this.extra.clear();
+    this._stale = new Set(this.values.keys());
     this._setStatus('syncing');
     this._send('/xremote');
     const wait = ms => new Promise(r => setTimeout(r, ms));
     const read = async paths => {
       for (let pass = 0; pass < this.timing.passes; pass++) {
-        const missing = paths.filter(p => !this.values.has(p) || pass === 0);
+        const missing = paths.filter(p => !this.values.has(p) || this._stale.has(p) || pass === 0);
         if (pass > 0 && missing.length === 0) break;
         for (const path of missing) {
           if (!this.socket) return false;
