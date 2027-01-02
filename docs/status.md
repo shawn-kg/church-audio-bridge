@@ -58,7 +58,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
-| 2027-01-02 | Routing from Ask, the input patch included, with the signal before and after in the plan; scenes with routing are saved only once everything read back. The link between the desks and monitor channel 7 stay refused | shawn-kg/church-audio-bridge#PRNUM |
+| 2027-01-02 | Routing from Ask, the input patch included, with the signal before and after in the plan; scenes with routing are saved only once everything read back. The link between the desks and monitor channel 7 stay refused | shawn-kg/church-audio-bridge#15 |
 | 2027-01-02 | Turn on Waves from Ask or Start up: one plan, then messages on SuperRack, the USB card and channels 8–16 | shawn-kg/church-audio-bridge#14 |
 | 2027-01-02 | Preamp gain, trim, low cut, EQ, gate and compressor from Ask, with the owner's limits, and copying between channels. They're also mirrored now, so EQ changes made at the desk show in History, snapshots and the weekly summary | shawn-kg/church-audio-bridge#13 |
 | 2027-01-02 | Start up's Stream Deck buttons ask first (and again under the Sunday lock), say what they replace, and are logged; what the desk changes in the 10 s after a press is put down to it in History. The owner's decisions on routing, processing, flows and any X32 command recorded | shawn-kg/church-audio-bridge#12 |
