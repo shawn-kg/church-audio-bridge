@@ -974,7 +974,7 @@ function proposeButton({ button }, ctx) {
   const head = `Press "${b.label}" on the Stream Deck`;
   const plan = ctx.propose({
     title: button === 'waves' ? 'Ask: Turn on Waves' : `Ask: ${b.label}`,
-    steps: button === 'waves' ? [{ detail: 'Open SuperRack on the Mac mini first, with the Sunday session: the button doesn\'t open it. The bridge checks SuperRack and the USB card when you apply, and won\'t press if they aren\'t ready. Then it listens for channels 8–16 coming back.' }] : [],
+    steps: button === 'waves' ? [{ detail: 'SuperRack has to be open with the Sunday session. If it\'s closed, applying opens it and stops there: check the session, then apply again. The bridge won\'t press if SuperRack or the USB card isn\'t ready. After the press it listens for channels 8–16 coming back.' }] : [],
     changes: [{ console: cid, action: 'deckPress', button, what: `${head}. ${b.does}`, done: head, reason: "The bridge can't undo it" }],
     refused: []
   });

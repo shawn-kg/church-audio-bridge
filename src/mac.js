@@ -18,6 +18,11 @@ export function findCard(profilerJson) {
   return { name: card._name, sampleRate: rate };
 }
 
+/** Open SuperRack Performer, as from the dock. Returns whether macOS found and started it, not whether it has finished loading. */
+export async function openSuperRack({ platform = process.platform, exec = run } = {}) {
+  return platform === 'darwin' && await exec('open', ['-a', 'SuperRack Performer']) !== null;
+}
+
 /**
  * @returns {Promise<Array<{title: string, status: 'ok'|'problem'|'check'|'unknown', detail: string}>>}
  */
@@ -33,7 +38,7 @@ export async function macChecks({ platform = process.platform } = {}) {
   const ps = await run('pgrep', ['-f', 'SuperRack Performer']);
   checks.push(ps && ps.trim()
     ? { title: 'SuperRack Performer is open', status: 'ok', detail: 'It is running.' }
-    : { title: 'SuperRack Performer is open', status: 'problem', detail: 'SuperRack Performer isn\'t running. Open it from the dock and load the latest session.' });
+    : { title: 'SuperRack Performer is open', status: 'problem', closed: true, detail: 'SuperRack Performer isn\'t running. Open it from the dock and load the latest session.' });
 
   const prof = await run('system_profiler', ['SPAudioDataType', '-json'], 15000);
   const card = prof ? findCard(prof) : null;
