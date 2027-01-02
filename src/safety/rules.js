@@ -11,12 +11,13 @@ import { faderToDb, dbToFader } from '../x32/law.js';
 import { limitsFor } from './limits.js';
 import { checkLink, linkPath } from '../link.js';
 import { processingAt, dbMove, LOUDER, MAX_DB, SERVICE_GAIN_DB } from '../x32/processing.js';
+import { routingAt, linkFault } from '../x32/routing.js';
 import { BUTTONS } from '../companion.js';
 
 const SILENT_DB = -60; // a level at or below this counts as off, so bringing it back isn't a "raise"
 
 // Everyday settings a change may touch, by address pattern. Gain, EQ, gate and compressor have
-// their own check (checkProcessing). Anything else, like routing, is refused.
+// their own check (checkProcessing), and so does the patch (checkRouting). Anything else is refused.
 const ALLOWED = [
   { re: /^\/ch\/(0[1-9]|[12]\d|3[0-2])\/mix\/on$/, type: 'i', kind: 'on', what: 'channel mute' },
   { re: /^\/ch\/(0[1-9]|[12]\d|3[0-2])\/mix\/fader$/, type: 'f', kind: 'fader', what: 'channel fader' },
@@ -117,7 +118,19 @@ function checkProcessing(change, s, { current, serviceLock, lim }) {
   };
 }
 
-/** Which settings are small, everyday changes (allowed during a service with a second confirmation). */
+/**
+ * The patch: inputs, outputs, tap points and what goes to main L/R. Always with the tick, never while
+ * the service lock is on, and never the link between the desks (linkFault).
+ */
+function checkRouting(change, r, { current, serviceLock, get }) {
+  const no = reason => ({ ok: false, reason });
+  if (serviceLock) return no("Routing isn't changed while the service is on.");
+  if (current === undefined) return no("Its value now hasn't been read from the desk yet.");
+  if (!Number.isInteger(change.value) || change.value < 0 || change.value >= r.values.length) return no("That isn't a value the X32 has for this patch point.");
+  const fault = linkFault(change.console, get || (() => undefined), change.path, change.value);
+  if (fault) return no(fault);
+  return { ok: true, type: 'i', kind: 'routing', needsConfirm: true, confirmText: 'changes the routing, which can silence or swap channels and outputs: turn the speakers down first' };
+}
 
 /**
  * Check one change.
@@ -127,9 +140,10 @@ function checkProcessing(change, s, { current, serviceLock, lim }) {
  * @param {boolean} [ctx.serviceLock]     whether the live-service lock is on
  * @param {object} [ctx.limits]           the console's limits (safety/limits.js); built-in ceilings if left out
  * @param {(headamp: number) => number[]} [ctx.phantomChannels]  channels a preamp feeds, from the patch
+ * @param {(path: string) => any} [ctx.planned]  reads the console as it will be after the plan's earlier changes
  * @returns {{ok: boolean, type?: string, kind?: string, reason?: string, needsConfirm?: boolean}}
  */
-export function check(change, { current, serviceLock = false, limits, phantomChannels, sceneHas, backedUp, get } = {}) {
+export function check(change, { current, serviceLock = false, limits, phantomChannels, sceneHas, backedUp, get, planned } = {}) {
   if (change.console !== 'foh' && change.console !== 'mon') return { ok: false, reason: 'Unknown console.' };
   const lim = limits || limitsFor(undefined, change.console);
   if (change.action === 'chLink') return checkLink(change, get || (() => undefined));
@@ -144,6 +158,8 @@ export function check(change, { current, serviceLock = false, limits, phantomCha
   if (change.console === 'mon' && /^\/ch\/08\//.test(change.path) && get?.(linkPath(7)) === 1) return { ok: false, reason: "On the monitor X32, channel 8 is linked with channel 7, the booth talkback, so changing it would move both. Unlink them at the desk first." };
   const proc = processingAt(change.path);
   if (proc) return checkProcessing(change, proc, { current, serviceLock, lim });
+  const route = routingAt(change.path);
+  if (route) return checkRouting(change, route, { current, serviceLock, get: planned || get });
   const rule = ALLOWED.find(r => r.re.test(change.path));
   if (!rule) return { ok: false, reason: `${change.path} isn't on the list of settings the bridge may change.` };
   const type = rule.type || (change.path.endsWith('/on') ? 'i' : 'f');
@@ -195,12 +211,16 @@ export function checkPlan(changes, currentOf, { serviceLock = false, limitsOf, p
   const backedUp = { foh: new Set(), mon: new Set() };
   const sceneHas = cid => n => filled.has(`${cid}|${n}`) ? 1 : currentOf(cid, `/-show/showfile/scene/${String(n).padStart(3, '0')}/hasdata`);
   const louder = new Map(); // "foh|13" -> dB added so far by gain, trim and make-up gain together
+  const noPatch = new Set(); // consoles with a refused patch change: no scene is saved there
+  const edits = new Map(); // "foh|/path" -> value set earlier in the plan
   for (const c of changes) {
     // The desk copies settings by itself when it links, so a link can't share a plan with changes it might overwrite.
     if (c.action === 'chLink' && changes.length > 1) { refused.push({ ...c, reason: 'Linking channels has to be a plan on its own.' }); continue; }
     if (c.action === 'deckPress' && changes.length > 1) { refused.push({ ...c, reason: 'A Stream Deck button has to be a plan on its own.' }); continue; }
+    if (['sceneSave', 'sceneCopy'].includes(c.action) && noPatch.has(c.console)) { refused.push({ ...c, reason: "Some of the routing was refused, so the scene isn't saved." }); continue; }
     const r = check(c, {
       get: p => currentOf(c.console, p),
+      planned: p => (edits.has(`${c.console}|${p}`) ? edits.get(`${c.console}|${p}`) : currentOf(c.console, p)),
       current: c.path ? currentOf(c.console, c.path) : undefined,
       serviceLock,
       limits: limitsOf?.(c.console),
@@ -220,10 +240,14 @@ export function checkPlan(changes, currentOf, { serviceLock = false, limitsOf, p
       for (const ch of fed) louder.set(`${c.console}|${ch}`, (louder.get(`${c.console}|${ch}`) ?? 0) + up);
     }
     if (r.ok) {
+      if (c.path) edits.set(`${c.console}|${c.path}`, c.value);
       allowed.push({ ...c, type: r.type, kind: r.kind, needsConfirm: r.needsConfirm, ...(r.confirmText ? { confirmText: r.confirmText } : {}) });
       if (c.action === 'sceneCopy') { filled.set(`${c.console}|${c.to}`, true); backedUp[c.console].add(c.slot); }
       if (c.action === 'sceneSave') filled.set(`${c.console}|${c.slot}`, true);
-    } else refused.push({ ...c, reason: r.reason });
+    } else {
+      if (c.path && routingAt(c.path)) noPatch.add(c.console);
+      refused.push({ ...c, reason: r.reason });
+    }
   }
   return { allowed, refused, needsConfirm: allowed.some(c => c.needsConfirm) };
 }

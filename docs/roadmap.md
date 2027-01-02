@@ -92,15 +92,14 @@ The X32 only links odd–even neighbours (1–2, 13–14, and so on), so the pla
 
 ## 3. Create a scene with specific routing
 
-Saying “create a scene with this routing for this channel, and this for that one” should set the routing, then save the result as a new scene. Today the bridge can set names, colours, mutes, faders, sends, DCAs and mute groups, and save or recall scenes. It can’t set routing.
+Saying “create a scene with this routing for this channel, and this for that one” should set the routing, then save the result as a new scene. Today the bridge can set names, colours, mutes, faders, sends, DCAs and mute groups, and save or recall scenes.
 
-Routing is the riskiest thing to hand the AI. A wrong input patch or output can silence the room, the livestream or the monitor desk, which is fed from FOH over AES50 A. Before building this, decide how far it may go. Options, safest first:
+**Built 2027-01-02, simulator only.** Ask takes patch changes (`routing` in `propose_changes`): channel sources, input blocks, user ins and outs, card, AES50 B and XLR blocks, output, aux out and P16 sources, tap points, and channels to main L/R. The plan shows where each channel and XLR output gets its signal before and after.
 
-1. Sends and bus assignments only (what feeds which mix), plus the order of taps (pre/post fader).
-2. Also outputs: which bus goes to which output or P16 slot.
-3. Also the input patch: which socket feeds which channel.
-
-Whatever is allowed, the plan should show the signal path before and after for each channel touched, refuse changes to the AES50 link to the monitor desk and to monitor channel 7 (booth talkback), and save the scene only after the readback confirms every change landed. Undo restores the routing; the saved scene stays, since scenes are never deleted.
+- Always with the tick, and refused while the service lock is on.
+- The link between the desks is judged by what it carries (`linkFault` in `src/x32/routing.js`): all AES50 A blocks, the monitor desk's input blocks and user ins, and anything on FOH that feeds a link slot (its P16 9–16, for one) are refused. So is monitor channel 7.
+- The scene is saved only when every routing change was allowed and every change before it read back. Undo restores the routing; the saved scene stays.
+- Not offered: the record/playback switch (`routswitch`), because the bridge doesn't read the playback patch and couldn't show what it would change.
 
 ## 4. Processing in scenes (EQ, gate, compressor)
 
@@ -140,7 +139,7 @@ The bigger the list, the more room the AI has to misread a request, so the revie
 
 ## OSC commands: what the bridge covers today
 
-Plans can change about a dozen kinds of setting, the bridge reads about twenty more, and the rest of the X32 isn’t touched yet. Routing is read in full but can’t be changed. Taken from the bridge’s safety rules (`src/safety/rules.js`) and its list of mirrored settings (`src/x32/params.js`).
+Plans can change about a dozen kinds of setting, the bridge reads about twenty more, and the rest of the X32 isn’t touched yet. Routing can be changed too, apart from the link between the desks. Taken from the bridge’s safety rules (`src/safety/rules.js`) and its list of mirrored settings (`src/x32/params.js`).
 
 ### Can change now, with a plan and the PIN
 
@@ -162,7 +161,7 @@ Plans can change about a dozen kinds of setting, the bridge reads about twenty m
 
 Stream Deck buttons (load Sunday, English ears, Malayalam ears, Waves) are pressed through Companion, not OSC.
 
-### Routing: read in full, can’t be changed yet
+### Routing: changeable from Ask with the tick, apart from the link, channel 7, inserts and the playback switch
 
 | Routing area | OSC addresses | What it decides |
 | --- | --- | --- |

@@ -211,9 +211,24 @@ function actionOf(s) {
 const NOT_HERE = [
   [/\b(?:phantom|48 ?v)\b/, '48V stays at the desk; do it there.'],
   [/\b(?:insert|reverb|delay|effects?|fx)\b/, "The bridge can't change inserts or effects; do it at the desk."],
-  [/\b(?:route|routing|patch|repatch)\b/, 'Routing is never changed by the bridge.'],
+  [/\b(?:route|routing|patch|repatch)\b/, 'Routing without the AI: say one change like "patch channel 13 to input 5" or "feed output 3 from bus 7".'],
   [/\b(?:delete|erase|clear) (?:the |a |that )?(?:scene|snapshot)\b/, 'The bridge never deletes scenes; do it at the desk.']
 ];
+
+/** One patch change in a fixed form: a channel's input, or what an output plays. Nothing else is guessed at. */
+function routingOf(raw, s0) {
+  const c = consoleOf(s0);
+  const s = c.rest.replace(/\s+/g, ' ').trim().replace(/[.!?]+$/, '');
+  const N = '(\\d{1,2})';
+  let m = s.match(new RegExp(`^(?:please )?(?:re)?(?:patch|feed|route) (?:channel|ch) ${N} (?:to|from) (?:input|in) ${N}$`));
+  let point;
+  let from;
+  if (m) [point, from] = [`ch/${+m[1]}`, `In ${m[2]}`];
+  else if ((m = s.match(new RegExp(`^(?:please )?(?:re)?(?:patch|feed) output ${N} (?:to|from) (bus|matrix) ${N}$`)))) [point, from] = [`out/${+m[1]}`, `${m[2]} ${m[3]}`];
+  else return null;
+  const title = raw.trim().replace(/\s+/g, ' ').slice(0, 70);
+  return { kind: 'changes', title, input: { title, routing: EACH(c.console).map(con => ({ console: con, point, from, reason: title })) }, understood: [`${title} (${ON(c.console)})`], notUnderstood: [] };
+}
 
 const PROC_WORDS = /\b(?:eq|equali[sz]\w*|treble|bass boost|high ?pass(?: filter)?|hpf|low ?cut|gain|trim|preamp|gates?|compressors?|comp)\b/;
 const PROC_HELP = 'For gain, EQ, gates and compressors without the AI, say one of: "gain on channel 13 up 2", "low cut on channel 13 at 100 Hz", "turn off the gate on channel 24", "EQ off on channel 5".';
@@ -616,6 +631,8 @@ function parseText(text) {
   // "Visual Comp" is a strip's name, not a compressor. A name that is only such a word ("FX") stays refused.
   const longNames = deskNames.map(([n]) => n).filter(n => /\s/.test(n));
   const unnamed = longNames.length ? s0.replace(phraseRe(longNames), ' ') : s0;
+  const route = routingOf(raw, s0);
+  if (route) return route;
   for (const [re, why] of NOT_HERE) if (re.test(unnamed)) return { kind: 'unknown', understood: [], notUnderstood: [why] };
 
   const waves = wavesOf(unnamed);

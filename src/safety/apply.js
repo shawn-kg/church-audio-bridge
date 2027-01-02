@@ -111,6 +111,11 @@ export class Applier {
     const record = { id, time: new Date().toISOString(), title: meta.title, by: meta.by, undone: null, changes: [] };
     const results = [];
     for (const c0 of changes) {
+      // A scene keeps whatever the desk holds: don't save one over changes that didn't land.
+      if (['sceneSave', 'sceneCopy'].includes(c0.action) && results.some(r => r.console === c0.console && !r.action && !r.landed)) {
+        results.push({ ...c0, landed: false, detail: "Left out: not every change before it was confirmed, so the scene wasn't saved. Check the desk, then save it." });
+        continue;
+      }
       if (c0.action) {
         results.push(c0.action === 'chLink' ? await this._link(c0, record) : await this._scene(c0, record));
         continue;

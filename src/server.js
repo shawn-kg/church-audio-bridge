@@ -176,7 +176,7 @@ export function createServer(ctx) {
     plans.set(id, { id, title: setup.title, changes: checked.allowed, createdAt: Date.now() });
     for (const [k, v] of plans) if (Date.now() - v.createdAt > 15 * 60000) plans.delete(k);
     const gate = serviceGate(checked, lockState().on);
-    return { id, title: setup.title, steps: setup.steps || [], changes: checked.allowed, refused: checked.refused, confirmLive: gate.confirm, confirmText: gate.confirmText };
+    return { id, title: setup.title, steps: (typeof setup.steps === 'function' ? setup.steps(checked.allowed) : setup.steps) || [], changes: checked.allowed, refused: checked.refused, confirmLive: gate.confirm, confirmText: gate.confirmText };
   }
 
   /**
