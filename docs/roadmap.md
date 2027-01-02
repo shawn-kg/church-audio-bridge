@@ -50,10 +50,13 @@ Flows can be renamed, changed or retired the same way, by asking.
 
 **Decided and built 2026-12-26 (owner; simulator only so far), the first step:** the page has four sections in a side menu: **Ask, Status, History, Settings**. Ask is a conversation (plans show inside replies, with PIN and Apply). Start up and Troubleshoot keep their controls as two folding panels on the Ask page ("Start up", "Something wrong?"), and plans built there appear in the conversation. Levels moves onto Status and keeps its hands-on faders. Ask uses the desk's channel names; the stage list only says what each input is. Design: `docs/superpowers/specs/2026-12-26-ask-at-centre-design.md`.
 
-Open questions:
+**Flows built 2027-01-02, simulator only** (`src/flows.js`, saved in `data/flows.json`). On the page they're called buttons, under "Your buttons" in Start up, Something wrong? and Levels.
 
-- When should Ask recommend a flow: after a request repeats a set number of times, after any multi-step plan, or only when asked?
-- Does Ask stay usable without an AI key, using the simple reader plus flows?
+- Ask offers one once the same kind of request has been applied 3 times: the same settings on the same strips, whoever's in-ear it is and whatever the amounts. Add a button works at any time.
+- A flow keeps the request, not the desk's values, so it builds a fresh plan each time, without AI, through the same rules and PIN.
+- It can ask "Whose in-ear?" or "Which channel?". Other questions aren't there yet.
+- Renaming and removing are buttons on the page, not something to ask for yet. A removed flow stays in the file, marked retired.
+- Not yet: a flow with several plans one after another (a Stream Deck press, then changes), a saved Troubleshoot check, and moving the built-in Start up and Troubleshoot onto flows.
 
 ## 1. Turn on Waves from Ask
 

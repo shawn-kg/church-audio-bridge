@@ -251,3 +251,15 @@ fieldset.safety legend { padding: 0 6px; font-weight: 600; }
   th, td { padding-left: 6px; padding-right: 6px; }
   table { font-size: 13px; }
 }
+
+/* ---------- flows ---------- */
+.flow-ask, .flow-form { margin-top: 12px; padding: 12px; border: 1px solid var(--edge); border-radius: 9px; }
+.flow-form ul { margin: 0; padding-left: 18px; }
+.flow-edit { list-style: none; margin: 0; padding: 0; }
+.flow-edit li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--edge); }
+.flow-edit small { display: block; color: var(--muted); }
+.flow-list summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--muted); }
+.add-flow { border-style: dashed; }
+.form.flow-form .waves-pick { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.flow-form .waves-pick input { flex: none; }
+#waves-on { margin-top: 8px; }
