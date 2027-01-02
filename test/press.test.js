@@ -78,7 +78,9 @@ test('"turn on Waves" in Ask: a plan, pressed only on Apply, with no undo record
   const clients = new Map([['foh', { status: 'online', synced: true, get: () => undefined, tagChanges() {} }]]);
   const applier = new Applier({ clients, dir });
   const buttons = { loadSunday: '', englishEars: '', malayalamEars: '', waves: '' };
+  let open = false;
   const server = createServer({
+    macChecks: async () => [{ title: 'SuperRack Performer is open', status: open ? 'ok' : 'problem', detail: open ? 'It is running.' : "SuperRack Performer isn't running." }],
     config: { port: 0, consoles: {}, pins: { team: hashPin('1234') }, ai: { provider: 'none', backup: 'none', models: {}, keys: {} }, companion: { url: `http://127.0.0.1:${deck.address().port}`, buttons } },
     dataDir: dir, clients, history: new History({ dir }), applier, takeSnapshot() {}, restartClients() {}, events: new EventEmitter(), now: () => new Date(2026, 11, 30, 12, 0)
   });
@@ -93,6 +95,13 @@ test('"turn on Waves" in Ask: a plan, pressed only on Apply, with no undo record
     assert.equal(body.plan.confirmLive, true);
     assert.equal(pressed.length, 0);
     assert.equal((await post(`/api/plans/${body.plan.id}/apply`, {})).status, 403, 'needs the tick');
+    const shut = await post(`/api/plans/${body.plan.id}/apply`, { confirmLive: true });
+    assert.equal(shut.status, 409);
+    assert.match(shut.body.error, /would go silent\. SuperRack Performer isn't running/);
+    assert.equal(pressed.length, 0, 'never pressed with SuperRack closed');
+    assert.match((await post('/api/companion/press', { action: 'waves', confirm: true })).body.error, /would go silent/);
+    assert.equal(pressed.length, 0);
+    open = true; // the same plan still applies
     const done = await post(`/api/plans/${body.plan.id}/apply`, { confirmLive: true });
     assert.deepEqual([done.status, done.body.landed, done.body.undoId], [200, true, null]);
     assert.deepEqual(pressed, ['/api/location/1/0/4/press']);

@@ -4,7 +4,7 @@ _Read this first in every session; update it in every pull request. Newest entri
 
 ## Where things stand (2027-01-02)
 
-- **The rest of the roadmap is a stack of eight pull requests** (simulator only; no real desk, Companion, SuperRack or hosted AI tried): #12 Start up buttons, #14 Waves, #13 processing, #15 routing, #16 any X32 command, #17 flows, #18 self-test and restore, #19 Ask page polish. Merge them in that order with merge commits, not squash, so each one's base stays in the next one's history.
+- **The rest of the roadmap is a stack of nine pull requests** (simulator only; no real desk, Companion, SuperRack or hosted AI tried): #12 Start up buttons, #14 Waves, #13 processing, #15 routing, #16 any X32 command, #17 flows, #18 self-test and restore, #19 Ask page polish, #PRNUM SuperRack checked before Waves. Don't use Waves from the bridge until the last one is in. Merge them in that order with merge commits, not squash, so each one's base stays in the next one's history.
 - Not built: the effects racks, stage-box preamps, bus and matrix links, automixer, talkback, snippets (no trusted list of values yet), and the two audio explorer site items (another repository).
 
 - Phases 4.0–4.6 are done: live view, Start up, Levels, Troubleshoot, Ask (simple reader plus Gemini/Groq), names, colours, scenes, one plan for both consoles, 5-hour PIN session, Muted/Unmuted wording.
@@ -48,12 +48,12 @@ At church next time:
 
 ## Next
 
-0. **Ask the owner: are Aux In 5–6 still Spotify, or Visual Comp now?** Start up, Levels, the "Spotify off" example and the word "Spotify" in Ask all have 5–6 fixed as Spotify, so Start up mutes them when Spotify isn't ticked.
+0. **Ask the owner: should the bridge open SuperRack itself?** The Waves button doesn't (owner, 2027-01-02), so a person has to open it first.
 1. **Merge the stack** (order above), then update the Mac mini outside a service.
 2. **Church test again** (owner, at church): the new page on a phone at the desk (Ask, both panels, Levels on Status, the Menu button), the fixes above, plus what wasn't reached last time:
    - moving a fader and pressing a mute on each desk shows on the page within a few seconds (the monitor desk is on Wi-Fi);
    - the bridge reports SuperRack as running when it's open (it looks for a process named "SuperRack Performer");
-   - the Waves button in Settings points at the right Stream Deck button, and whether that button opens SuperRack itself.
+   - the Waves button in Settings points at the right Stream Deck button, and Turn on Waves refuses while SuperRack is closed.
 3. After church: fix what differs on the real desks before adding more. Then flows with several steps and moving Start up and Troubleshoot onto flows (`docs/roadmap.md`, Flows).
 
 Also at church: set up the weekly summary email (`docs/church-setup.md`, Weekly summary email) and check the test email arrives. It has only been tested against a fake mail server.
@@ -64,6 +64,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
+| 2027-01-02 | Waves: SuperRack and the USB card are checked before the button is pressed, and nothing is pressed while they aren't ready (the button doesn't open SuperRack). Aux In 5–6 "Visual Comp" confirmed as Spotify | shawn-kg/church-audio-bridge#PRNUM |
 | 2027-01-02 | Ask page polish: lock line above the question box, phone keyboard and menu, waiting fixes put away by themselves, a quieter status line for screen readers | shawn-kg/church-audio-bridge#19 |
 | 2027-01-02 | Settings → Check everything (install-day self-test) and History → Go back to a snapshot (a plan, by parts, within the usual limits) | shawn-kg/church-audio-bridge#18 |
 | 2027-01-02 | Flows: a request applied 3 times is offered as a button; Add a button in Start up, Something wrong? and Levels. A button builds the same plan each time, without AI, and can ask whose in-ear or which channel | shawn-kg/church-audio-bridge#17 |
@@ -89,6 +90,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 ## Things learned
 
+- Aux In 5–6, "Visual Comp" on the desk, is the visuals computer, which plays Spotify (owner, 2027-01-02). Start up muting it when Spotify isn't ticked is right.
 - Mirroring the processing adds 30 settings a channel (960 a desk), and they're read after the desk is online, so connecting is as quick as before. For the next few seconds a plan that changes EQ is refused as not read yet. The first weekly summary after this update can't compare EQ, because the older snapshot doesn't have it.
 - The Start up buttons were the one way the bridge could change a desk with a single tap and no trace: the owner saw Waves go off and FX go back after renaming channels from the bridge (reported 2027-01-02, cause not confirmed). A rename only changes the live desk: loading a scene that was saved before it brings back the old names, FX and routing. History doesn't see FX settings or snippet loads, and recalling the scene that is already selected isn't reported as a scene change.
 

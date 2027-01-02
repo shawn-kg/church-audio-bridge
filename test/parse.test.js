@@ -51,6 +51,7 @@ test('faders and mutes in the room go to the FOH X32', () => {
   assert.deepEqual(changes('turn the main down a little'), [{ console: 'foh', target: 'main', setting: 'fader', change_db: -2 }]);
   assert.deepEqual(changes('drop the bass 3 dB'), [{ console: 'foh', target: 'ch/23', setting: 'fader', change_db: -3 }]);
   assert.deepEqual(changes('main talkback off'), [{ console: 'foh', target: 'ch/1', setting: 'mute' }]);
+  assert.deepEqual(changes('mute the visual computer'), [5, 6].map(n => ({ console: 'foh', target: `auxin/${n}`, setting: 'mute' })));
   assert.deepEqual(changes('spotify off'), [5, 6].map(n => ({ console: 'foh', target: `auxin/${n}`, setting: 'mute' })));
   assert.deepEqual(changes('mute ch 1-3'), [1, 2, 3].map(n => ({ console: 'foh', target: `ch/${n}`, setting: 'mute' })));
   // A mute group "on" mutes.

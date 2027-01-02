@@ -48,7 +48,7 @@ const THINGS = [
   [['wireless 2', 'white mic', 'white'], { label: 'Wireless 2', ch: [9] }],
   [['wireless 3', 'gray mic', 'grey mic', 'gray', 'grey'], { label: 'Wireless 3', ch: [10] }],
   [['wireless 4'], { label: 'Wireless 4', ch: [11] }],
-  [['spotify', 'background music', 'walk-in music'], { label: 'Spotify', auxin: [5, 6] }],
+  [['spotify', 'background music', 'walk-in music', 'visual computer', 'visuals computer'], { label: 'Spotify', auxin: [5, 6] }],
   ...Object.entries(IN_EARS).map(([id, p]) => [[id, `${id} mic`, `${id} vocal`], { label: p.label, ch: [p.channel] }])
 ].flatMap(([words, t]) => words.map(w => [w, t])).sort((a, b) => b[0].length - a[0].length);
 

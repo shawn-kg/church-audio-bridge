@@ -363,18 +363,13 @@
   async function followWaves() {
     const run = ++wavesRun;
     const say = (d, text, ...extra) => { if (d.isConnected) fillReply(d, text, 'Waves', ...extra); };
-    const mac = bubble('a pending', 'Waiting for SuperRack… (up to a minute)');
+    const mac = bubble('a pending', 'Checking SuperRack…');
     try {
-      let checks = [];
-      for (let i = 0; i < 20 && run === wavesRun && mac.isConnected; i++) {
-        ({ checks } = await api('/api/mac'));
-        if (!checks.some(c => c.status === 'problem')) break;
-        await pause(3000);
-      }
+      const { checks } = await api('/api/mac');
       const bad = checks.filter(c => c.status === 'problem');
       const ol = el('ol', 'steps');
       ol.append(...checks.map(stepItem));
-      say(mac, bad.length ? "The button was pressed, but the Mac isn't ready. Check the Waves button in Companion, then SuperRack and its session."
+      say(mac, bad.length ? "The button was pressed, but the Mac isn't ready. Check SuperRack is open with the Sunday session, and the USB cable."
         : checks.some(c => c.status === 'unknown') ? "The button was pressed. The bridge couldn't check everything on the Mac, so look at its screen."
           : 'SuperRack is running and the USB card is ready.', ol);
       if (run !== wavesRun || !mac.isConnected) return;

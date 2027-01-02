@@ -60,7 +60,7 @@ Flows can be renamed, changed or retired the same way, by asking.
 
 ## 1. Turn on Waves from Ask
 
-**Decided 2026-12-26 (owner): the Stream Deck button does it all.** The bridge never opens SuperRack itself; the Waves button on the Stream Deck (pressed through Companion) brings SuperRack up.
+**Corrected 2027-01-02 (owner): the Waves button on the Stream Deck does not open SuperRack.** The 2026-12-26 decision assumed it did. A person opens SuperRack first; the bridge checks the Mac before pressing and refuses while it isn't ready. Whether the bridge should open SuperRack itself is for the owner to decide.
 
 How it works on the page:
 
@@ -69,11 +69,11 @@ How it works on the page:
 
 The plan, shown in the conversation; after Apply each step reports back as a message:
 
-1. Press the Waves button on the Stream Deck through Companion.
-2. Wait, then check SuperRack Performer is running and the Mac sees the X32 USB card at 48 kHz. If not, say what to check: the button, Companion, or SuperRack's session.
+1. Check SuperRack Performer is running and the Mac sees the X32 USB card at 48 kHz. If not, say what's wrong and press nothing; the plan stays so it can be applied again.
+2. Press the Waves button on the Stream Deck through Companion.
 3. Watch FOH channels 8–16, which come back from SuperRack, and report which have signal. Silence means Waves or the session isn't working.
 
-**Built 2027-01-02, simulator only.** The bridge can't turn Waves off: that stays on the Stream Deck. The Mac checks now run after the press, because the button is what opens SuperRack.
+**Built 2027-01-02, simulator only.** The bridge can't turn Waves off: that stays on the Stream Deck. The Mac checks run before the press (#14 ran them after).
 
 Before that: the Mac checks, the Companion button press and the channel 8–16 signal check. New: the always-visible button, the plan with progress messages in the conversation, the phrase in the reader and the AI tool.
 
@@ -81,7 +81,7 @@ Check at church first:
 
 - [ ] The bridge reports SuperRack as running when it’s open (it looks for a program named “SuperRack Performer”)
 - [ ] The Waves button in Settings points at the right Stream Deck button
-- [ ] That Stream Deck button opens SuperRack itself (the owner's decision assumes it does)
+- [ ] With SuperRack closed, Turn on Waves refuses and nothing is pressed
 
 One limit: the bridge can’t see which session SuperRack loaded. Leave the Sunday session loaded when closing SuperRack after a service.
 

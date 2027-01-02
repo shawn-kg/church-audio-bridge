@@ -33,7 +33,7 @@ export async function macChecks({ platform = process.platform } = {}) {
   const ps = await run('pgrep', ['-f', 'SuperRack Performer']);
   checks.push(ps && ps.trim()
     ? { title: 'SuperRack Performer is open', status: 'ok', detail: 'It is running.' }
-    : { title: 'SuperRack Performer is open', status: 'problem', detail: 'It is not running. Open it from the dock and load the latest session.' });
+    : { title: 'SuperRack Performer is open', status: 'problem', detail: 'SuperRack Performer isn\'t running. Open it from the dock and load the latest session.' });
 
   const prof = await run('system_profiler', ['SPAudioDataType', '-json'], 15000);
   const card = prof ? findCard(prof) : null;
