@@ -30,6 +30,7 @@ What the owner saw at church on 2026-12-19, and what changed:
 | Stream Deck presses didn't work; Companion asked for a certificate | Companion's **HTTPS** server was turned on; the bridge needs only the **HTTP API** (on by default, same port as Companion's page). Also, Companion answers 204 "No control" for an empty location and the bridge took that as success | Plain errors for: no button there, HTTP API off, wrong address, https. **Test Companion** button in Settings (presses nothing). Setup guide corrected |
 
 At church next time:
+- **Gain and EQ, on a spare channel first:** note channel 11's EQ and gain, ask for "EQ band 2 on channel 11 down 3 dB at 400 Hz", "low cut on channel 11 at 100 Hz" and "gain on channel 11 up 2", and check the desk shows exactly those numbers. Then Undo each. The value scales come from the published protocol notes, not from a real desk.
 - **Names and routes, with the AI on and then off:** "mute Visual Comp" and "mute aux 5 and 6" should plan aux ins 5 and 6 only; "do the keys go to the mains?" (AI only) should name the subgroup. Read each plan before Apply.
 - **Linking, on a spare pair first** (two channels nobody uses): note both channels' EQ and gain, link them from Ask, and check at the desk that the even channel now matches the odd one; then Undo and check both are back. Also see whether 48V, pan or names were copied. If the link is refused because a setting couldn't be read, note the address it names. Don't link real channels until this has worked.
 - Rename a channel on the desk itself, then ask about it by its new name in Ask (with the AI, and with the AI off in Settings so the simple reader answers). Both should use the new name.
@@ -56,6 +57,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
+| 2027-01-02 | Preamp gain, trim, low cut, EQ, gate and compressor from Ask, with the owner's limits, and copying between channels. They're also mirrored now, so EQ changes made at the desk show in History, snapshots and the weekly summary | shawn-kg/church-audio-bridge#PRNUM |
 | 2027-01-02 | Start up's Stream Deck buttons ask first (and again under the Sunday lock), say what they replace, and are logged; what the desk changes in the 10 s after a press is put down to it in History. The owner's decisions on routing, processing, flows and any X32 command recorded | shawn-kg/church-audio-bridge#12 |
 | 2026-12-30 | Ask finds aux ins, buses, DCAs and matrices by their desk names, knows routes through subgroups, reads lists ("channels 13 and 15", "mute keys and bass"), and asks rather than guessing | shawn-kg/church-audio-bridge#11 |
 | 2026-12-26 | Linking two channels from Ask, with a full Undo; EQ, gain, gate and compressor no longer ruled out for the AI (not editable yet) | shawn-kg/church-audio-bridge#10 |
@@ -74,6 +76,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 ## Things learned
 
+- Mirroring the processing adds 30 settings a channel (960 a desk), so the first read takes longer: check at church how long the monitor desk takes on Wi-Fi. The first weekly summary after this update can't compare EQ, because the older snapshot doesn't have it.
 - The Start up buttons were the one way the bridge could change a desk with a single tap and no trace: the owner saw Waves go off and FX go back after renaming channels from the bridge (reported 2027-01-02, cause not confirmed). A rename only changes the live desk: loading a scene that was saved before it brings back the old names, FX and routing. History doesn't see FX settings or snippet loads, and recalling the scene that is already selected isn't reported as a scene change.
 
 - `node --test` runs files side by side but the tests in one file in turn, and each simulated desk takes about 4 s to read. Tests with their own simulator go in a `describe(..., { concurrency: true })` (`test/link.test.js`).

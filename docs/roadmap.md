@@ -102,7 +102,7 @@ Whatever is allowed, the plan should show the signal path before and after for e
 
 ## 4. Processing in scenes (EQ, gate, compressor)
 
-A scene could also carry each channel’s processing: “make a scene with a high-pass on the vocals” or “copy channel 3’s EQ to channel 4”. Today the bridge can't edit EQ, gain, gate or compressor. They’re set at the desk, and saving a scene there captures them.
+A scene could also carry each channel’s processing: “make a scene with a high-pass on the vocals” or “copy channel 3’s EQ to channel 4”. **Built 2027-01-02, simulator only**, for input channels: Ask reads and proposes preamp gain (FOH's own inputs), trim, low cut, the four EQ bands, gate and compressor, and copies EQ, low cut, gate or compressor from one channel to another (all of it, or nothing when a step is over the limit). Saving a scene in the same plan captures them. Buses, matrices and main come with "any X32 command".
 
 **Decided 2026-12-26 (owner):** the rule against the AI changing EQ, preamp gain, gate and compressor is dropped, because the app will edit them. Still to design: the limits. The suggestion is: 48V stays off-limits for good (it can damage mics and kit), gain stays off-limits during service hours, and processing changes are shown as before/after values in the plan.
 
@@ -155,6 +155,7 @@ Plans can change about a dozen kinds of setting, the bridge reads about twenty m
 | Scenes: recall, save, copy to a backup slot | `/load`, `/save`, `/copy` | AI, Scenes card |
 | Linking two neighbouring channels (`/config/chlink/N-M`), as a step of its own | `/config/chlink`, preferences read from `/config/linkcfg` | AI |
 | Mute groups 1–6 on/off | `/config/mute/N` | Troubleshoot only |
+| Preamp gain on FOH's own inputs (`/headamp/000`–`031/gain`), channel trim, low cut, EQ, gate and compressor (`/ch/NN/preamp`, `/eq`, `/gate`, `/dyn`) | see `src/x32/processing.js` | AI, and the plain forms in the simple reader |
 | 48V phantom power | `/headamp/NNN/phantom` | Troubleshoot only, for inputs marked as needing it |
 
 Stream Deck buttons (load Sunday, English ears, Malayalam ears, Waves) are pressed through Companion, not OSC.
@@ -182,15 +183,12 @@ Routing not read yet: output delays, the AES/EBU and recorder outputs, bus and m
 
 ### Other settings read but not changeable
 
-- Preamp gain and channel trim
-- Gate and compressor on/off and threshold
 - Which DCAs and mute groups each channel belongs to
 - The scene list: names, notes and which slots are used
 
 ### Not read at all yet
 
-- EQ on every channel, bus, matrix and main, and the high-pass filter
-- Gate and compressor settings beyond on/off and threshold
+- EQ on aux ins, buses, matrices and main, and the gate filter and compressor filter
 - Pan and balance, and sends to the mono/centre bus
 - The eight effects racks (type and every parameter)
 - Changing DCA and mute-group membership

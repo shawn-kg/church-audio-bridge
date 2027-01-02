@@ -84,7 +84,7 @@ test("someone's in-ear or a wedge means sends on the monitor X32, carried across
 test('it never guesses: a mix without a name, EQ, gain, routing and nonsense are not understood', () => {
   for (const [t, why] of [
     ['more keys in my ears', /whose mix/],
-    ['EQ the bass', /can't change EQ yet/],
+    ['EQ the bass', /low cut on channel 13/],
     ['turn off phantom on 23', /48V stays at the desk/],
     ['more gain on the kick', /gain/],
     ['repatch channel 4', /Routing/],

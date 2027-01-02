@@ -426,12 +426,13 @@
         li.append(document.createTextNode(c.what), el('span', null, c.reason));
         ul.append(li);
       }
-      const isOn = c => /\/on$/.test(c.path);
+      const isProc = c => /^\/ch\/\d+\/(preamp|eq|gate|dyn)\/|\/gain$/.test(c.path || '');
+      const isOn = c => /\/on$/.test(c.path) && !isProc(c);
       const parts = [];
       const unmuted = ch.filter(c => isOn(c) && c.value).length, muted = ch.filter(c => isOn(c) && !c.value).length, other = ch.length - unmuted - muted;
       if (unmuted) parts.push(`${unmuted} turned on`);
       if (muted) parts.push(`${muted} muted`);
-      if (other) parts.push(`${other} level${other === 1 ? '' : 's'}`);
+      if (other) parts.push(`${other} ${ch.some(isProc) ? 'setting' : 'level'}${other === 1 ? '' : 's'}`);
       if (ch.length > 8) {
         // Long lists (mostly mutes) fold away so the PIN box stays in reach on a phone.
         const d = el('details');

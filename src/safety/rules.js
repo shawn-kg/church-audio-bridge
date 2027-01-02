@@ -10,11 +10,12 @@
 import { faderToDb, dbToFader } from '../x32/law.js';
 import { limitsFor } from './limits.js';
 import { checkLink, linkPath } from '../link.js';
+import { processingAt, dbMove, LOUDER, MAX_DB, SERVICE_GAIN_DB } from '../x32/processing.js';
 
 const SILENT_DB = -60; // a level at or below this counts as off, so bringing it back isn't a "raise"
 
-// Settings a change may touch, by address pattern. Anything else is refused: gain, EQ,
-// routing and processing stay on the desk.
+// Everyday settings a change may touch, by address pattern. Gain, EQ, gate and compressor have
+// their own check (checkProcessing). Anything else, like routing, is refused.
 const ALLOWED = [
   { re: /^\/ch\/(0[1-9]|[12]\d|3[0-2])\/mix\/on$/, type: 'i', kind: 'on', what: 'channel mute' },
   { re: /^\/ch\/(0[1-9]|[12]\d|3[0-2])\/mix\/fader$/, type: 'f', kind: 'fader', what: 'channel fader' },
@@ -91,6 +92,30 @@ export function recallUndoType(cid, path) {
   return rule.type || (/\/fader$/.test(path) ? 'f' : 'i');
 }
 
+/**
+ * Preamp gain, trim, low cut, EQ, gate and compressor. Nothing moves more than 6 dB in one plan;
+ * gain and trim always need the tick, and move at most 3 dB while the service lock is on.
+ */
+function checkProcessing(change, s, { current, serviceLock, lim }) {
+  const no = reason => ({ ok: false, reason });
+  const { def, id } = s;
+  const v = change.value;
+  if (s.headamp !== undefined && change.console !== 'foh') return no('Preamp gain belongs to the FOH X32: change it there.');
+  if (current === undefined) return no("Its value now hasn't been read from the desk yet.");
+  if (def.choices ? !Number.isInteger(v) || v < 0 || v >= def.choices.length : typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) return no(`That isn't a value the X32 has for ${def.what.replace('#', s.band)}.`);
+  const gain = def.group === 'gain';
+  const move = dbMove(def, current, v);
+  const most = Math.min(lim.stepMaxDb, gain && serviceLock ? SERVICE_GAIN_DB : MAX_DB);
+  if (move !== null && Math.abs(move) > most + 1e-4) return no(`Moves it ${Math.round(Math.abs(move) * 10) / 10} dB; the most in one plan is ${most} dB${gain && serviceLock && most === SERVICE_GAIN_DB ? ' while the service is on' : ''}.`);
+  return {
+    ok: true,
+    type: def.type,
+    kind: def.group,
+    needsConfirm: gain || lim.confirm.includes(def.group),
+    ...(gain ? { confirmText: id === 'gain' ? 'changes a preamp, which the room, the livestream and the in-ears all share' : "changes a channel's trim, which everything after it hears" } : {})
+  };
+}
+
 /** Which settings are small, everyday changes (allowed during a service with a second confirmation). */
 
 /**
@@ -111,6 +136,8 @@ export function check(change, { current, serviceLock = false, limits, phantomCha
   // The monitor X32's channel 7 is the booth talkback: nothing in the bridge changes it.
   if (change.console === 'mon' && /^\/ch\/07\//.test(change.path)) return { ok: false, reason: "The monitor X32's channel 7 is the booth talkback; the bridge never changes it." };
   if (change.console === 'mon' && /^\/ch\/08\//.test(change.path) && get?.(linkPath(7)) === 1) return { ok: false, reason: "On the monitor X32, channel 8 is linked with channel 7, the booth talkback, so changing it would move both. Unlink them at the desk first." };
+  const proc = processingAt(change.path);
+  if (proc) return checkProcessing(change, proc, { current, serviceLock, lim });
   const rule = ALLOWED.find(r => r.re.test(change.path));
   if (!rule) return { ok: false, reason: `${change.path} isn't on the list of settings the bridge may change.` };
   const type = rule.type || (change.path.endsWith('/on') ? 'i' : 'f');
@@ -161,6 +188,7 @@ export function checkPlan(changes, currentOf, { serviceLock = false, limitsOf, p
   const filled = new Map();
   const backedUp = { foh: new Set(), mon: new Set() };
   const sceneHas = cid => n => filled.has(`${cid}|${n}`) ? 1 : currentOf(cid, `/-show/showfile/scene/${String(n).padStart(3, '0')}/hasdata`);
+  const louder = new Map(); // "foh|13" -> dB added so far by gain, trim and make-up gain together
   for (const c of changes) {
     // The desk copies settings by itself when it links, so a link can't share a plan with changes it might overwrite.
     if (c.action === 'chLink' && changes.length > 1) { refused.push({ ...c, reason: 'Linking channels has to be a plan on its own.' }); continue; }
@@ -173,6 +201,17 @@ export function checkPlan(changes, currentOf, { serviceLock = false, limitsOf, p
       sceneHas: c.action ? sceneHas(c.console) : undefined,
       backedUp: backedUp[c.console]
     });
+    const proc = r.ok && c.path ? processingAt(c.path) : null;
+    if (proc && LOUDER.has(proc.id)) {
+      const up = Math.max(0, dbMove(proc.def, currentOf(c.console, c.path), c.value));
+      const fed = proc.ch ? [proc.ch] : phantomChannelsOf?.(c.console, proc.headamp) ?? [proc.headamp + 1];
+      const most = serviceLock ? SERVICE_GAIN_DB : MAX_DB;
+      if (fed.some(ch => (louder.get(`${c.console}|${ch}`) ?? 0) + up > most + 1e-4 && (louder.get(`${c.console}|${ch}`) ?? 0) > 0 && up > 0)) {
+        refused.push({ ...c, reason: `With the other gain changes in this plan, the channel would go up more than ${most} dB.` });
+        continue;
+      }
+      for (const ch of fed) louder.set(`${c.console}|${ch}`, (louder.get(`${c.console}|${ch}`) ?? 0) + up);
+    }
     if (r.ok) {
       allowed.push({ ...c, type: r.type, kind: r.kind, needsConfirm: r.needsConfirm, ...(r.confirmText ? { confirmText: r.confirmText } : {}) });
       if (c.action === 'sceneCopy') { filled.set(`${c.console}|${c.to}`, true); backedUp[c.console].add(c.slot); }

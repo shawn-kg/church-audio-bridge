@@ -26,7 +26,9 @@ const until = async (cond, ms = 8000) => {
 test('rules: allowed settings pass, everything else is refused', () => {
   assert.equal(check({ console: 'foh', path: '/ch/13/mix/on', value: 0 }).ok, true);
   assert.equal(check({ console: 'mon', path: '/ch/13/mix/05/level', value: dbToFader(0) }).ok, true);
-  assert.match(check({ console: 'foh', path: '/headamp/012/gain', value: 0.6 }).reason, /isn't on the list/);
+  // Gain on FOH's own inputs is allowed within limits (test/processing.test.js); stage boxes and unread values aren't.
+  assert.match(check({ console: 'foh', path: '/headamp/040/gain', value: 0.6 }).reason, /isn't on the list/);
+  assert.match(check({ console: 'foh', path: '/headamp/012/gain', value: 0.6 }).reason, /hasn't been read/);
   // Names and colours (phase 4.6), within what the X32 holds.
   assert.equal(check({ console: 'foh', path: '/ch/13/config/name', value: 'Choir' }).ok, true);
   assert.match(check({ console: 'foh', path: '/ch/13/config/name', value: 'A name too long' }).reason, /12 plain characters/);

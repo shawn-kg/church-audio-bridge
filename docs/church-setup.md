@@ -110,7 +110,7 @@ The built-in limits are safe to start with; Settings → Safety can only make th
 | Never change 48V for channels | none | every channel with a condenser mic, DI or wireless receiver that must keep its current 48V setting |
 | Always ask for the tick box for | scene recalls and saves over a scene | Main L/R, Matrices, Mute groups |
 
-Always on, whatever the settings: routing and inserts are never changed; EQ, preamp gain, gates and compressors only change when two channels are linked (the plan says so first, and Undo puts them back); the monitor X32’s channel 7 (booth talkback) is never touched; scenes are never deleted. On Sundays from 9 am to 1 pm (Mac mini time) the live-service lock is on, and every change and every undo also needs the tick confirming it was checked with whoever is at the desk.
+Always on, whatever the settings: routing and inserts are never changed; EQ, preamp gain, gates and compressors move at most 6 dB in one plan (gain at most 3 dB during the service, always with the tick), apart from linking two channels, where the plan says what is overwritten first; the monitor X32’s channel 7 (booth talkback) is never touched; scenes are never deleted. On Sundays from 9 am to 1 pm (Mac mini time) the live-service lock is on, and every change and every undo also needs the tick confirming it was checked with whoever is at the desk.
 
 Check the Mac mini’s clock and time zone are right (**System Settings → General → Date & Time**): the Sunday lock follows them.
 
