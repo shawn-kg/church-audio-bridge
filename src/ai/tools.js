@@ -19,7 +19,7 @@ import { walk, p16Source, isOnline, subgroupsOf, CONSOLE_LABEL } from '../diagno
 import { diagnose, PROBLEMS } from '../troubleshoot.js';
 import { CHANNELS, IN_EARS, WEDGES, MATRICES, P16S, AES50_LINK, P16_CONSOLE } from '../knowledge/setup.js';
 import { busLinks } from '../levels.js';
-import { PROCESSING, GAIN, PARTS, processingPath, channelProcessing, encodeSetting, decodeSetting, formatSetting, MAX_DB, SERVICE_GAIN_DB } from '../x32/processing.js';
+import { PROCESSING, GAIN, PARTS, processingPath, channelProcessing, encodeSetting, decodeSetting, formatSetting, MAX_DB, SERVICE_GAIN_DB, unitOf } from '../x32/processing.js';
 import { pointPath, valueOf, pathChanges, routingAt, VALUES } from '../x32/routing.js';
 import { CATALOGUE, entriesOf, entryFor, entryWords, entryValue, ON_WORDS, EXTRA_SETTINGS, EXTRA_CHOICES } from '../x32/catalogue.js';
 import { BUTTONS, parseLocation } from '../companion.js';
@@ -745,6 +745,7 @@ function procChange(cid, c, path, n, id, value, reason) {
   let note = linkedNote(c, n, id);
   if (id === 'gain') note += ' (also heard in the in-ears and the livestream)';
   if (id === 'gate' && value === 1) note += ` (it stays shut below ${formatSetting(PROCESSING.gate_threshold, c.get(processingPath(n, 'gate_threshold')))})`;
+  if (id === 'comp' && value === 1) note += ` (with ${formatSetting(PROCESSING.comp_makeup, c.get(processingPath(n, 'comp_makeup')))} make-up gain)`;
   return { change: { console: cid, path, value, what: `${cap(CONSOLE_LABEL[cid])}: ${what}, ${formatSetting(def, cur)} → ${to}${note}`, reason } };
 }
 
@@ -770,8 +771,11 @@ function copyProcessing(rq, consoles, { serviceLock, stepMaxDb }) {
     if (r.same) { same.push(r.same); continue; }
     const ok = check(r.change, { current: c.get(path), serviceLock, limits: { stepMaxDb, confirm: [], phantomLocked: [] }, get: p => c.get(p) });
     if (!ok.ok) return no(`${describe(path, p => c.get(p))}: ${ok.reason} A copy is all or nothing, so do this one at the desk.`);
-    changes.push(r.change);
+    changes.push({ ...r.change, unit: unitOf(to, id) });
   }
+  // Switched on only once the rest is in place.
+  const last = x => (/\/(on|hpon)$/.test(x.path) && x.value === 1 ? 1 : 0);
+  changes.sort((a, b) => last(a) - last(b));
   return { refused: [], changes, same: changes.length ? [] : [{ what: `Channel ${to}`, reason: `already matches channel ${from}` }] };
 }
 
@@ -865,12 +869,24 @@ function proposeChanges({ title, changes = [], routing = [], save_scenes: saves 
   const refused = [];
   const same = [];
   const seen = new Set();
+  // A preamp is found through the patch, so gain on a channel this same plan patches elsewhere would turn up the old input.
+  const patched = routing.map(rq => resolveRouting(rq, ctx.consoles));
+  const edits = new Map(patched.filter(r => r.change).map(r => [`${r.change.console}|${r.change.path}`, r.change.value]));
+  const moved = rq => {
+    const c = ctx.consoles[rq.console];
+    const ch = Number(String(rq.target).split('/')[1]);
+    if (!edits.size || rq.setting !== 'gain' || !/^ch\/\d+$/.test(rq.target) || !isOnline(c)) return false;
+    const after = { get: p => (edits.has(`${rq.console}|${p}`) ? edits.get(`${rq.console}|${p}`) : c.get(p)) };
+    const src = d => { const i = channelInput(d, ch); return `${i.via?.label ?? i.source}`; };
+    return src(c) !== src(after);
+  };
   const resolved = changes.flatMap(rq => {
+    if (moved(rq)) return [{ refused: { what: `${cap(CONSOLE_LABEL[rq.console])}: ${rq.target} gain`, reason: 'This plan also patches the channel to another input, and the gain belongs to the input. Apply the patch first, then ask for the gain.' } }];
     if (rq.setting !== 'copy_processing') return [resolveChange(rq, ctx.consoles)];
     const r = copyProcessing(rq, ctx.consoles, { serviceLock: ctx.lockState().on, stepMaxDb: ctx.limitsOf(rq.console).stepMaxDb });
     return [...r.refused.map(x => ({ refused: x })), ...r.same.map(x => ({ same: x })), ...r.changes.map(x => ({ change: x }))];
   });
-  resolved.push(...routing.map(rq => resolveRouting(rq, ctx.consoles)));
+  resolved.push(...patched);
   if (resolved.length > 120) throw new ToolError('That is more than 120 changes in one plan; ask for fewer.');
   for (const r of resolved) {
     if (r.refused) refused.push(r.refused);
@@ -1017,7 +1033,8 @@ export function runTool(name, input, ctx) {
 /** Read from the desks what a plan or tool needs and the bridge doesn't keep a copy of. */
 export async function refreshListed(paths, consoles) {
   await Promise.all(['foh', 'mon'].map(cid => {
-    const mine = paths.filter(x => x.console === cid && CATALOGUE.has(x.path)).map(x => x.path);
+    // A compressor is judged with the make-up gain it has stored, so that is read along with its switch.
+    const mine = [...new Set(paths.filter(x => x.console === cid && x.path).flatMap(x => (/\/dyn\/(on|mgain)$/.test(x.path) ? [x.path.replace(/\w+$/, 'on'), x.path.replace(/\w+$/, 'mgain')] : [x.path])))].filter(p => CATALOGUE.has(p));
     return mine.length && isOnline(consoles[cid]) ? consoles[cid].readExtra?.(mine) : null;
   }));
 }

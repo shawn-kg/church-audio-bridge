@@ -40,6 +40,9 @@ export const PROCESSING = {
 /** The preamp itself. It belongs to the FOH desk, and its address follows the patch, not the channel number. */
 export const GAIN = { what: 'preamp gain', group: 'gain', ...lin(-12, 60, 0.5, 'dB') };
 
+/** What a setting belongs with: "channel 13's gate". Copies and restores change a unit whole or not at all. */
+export const unitOf = (ch, id) => `channel ${ch}'s ${id.startsWith('comp') ? 'compressor' : id.startsWith('gate') ? 'gate' : id.startsWith('eq') ? 'EQ' : 'low cut'}`;
+
 /** What "copy channel 3's EQ to 4" copies. Gain and trim suit the mic, so they never come along. */
 export const PARTS = {
   low_cut: ['low_cut', 'low_cut_hz', 'low_cut_slope'],

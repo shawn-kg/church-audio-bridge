@@ -10,7 +10,7 @@
 import { faderToDb, dbToFader } from '../x32/law.js';
 import { limitsFor } from './limits.js';
 import { checkLink, linkPath } from '../link.js';
-import { processingAt, dbMove, LOUDER, MAX_DB, SERVICE_GAIN_DB } from '../x32/processing.js';
+import { PROCESSING, processingAt, dbMove, LOUDER, MAX_DB, SERVICE_GAIN_DB } from '../x32/processing.js';
 import { routingAt, linkFault, linkCarriesOutput } from '../x32/routing.js';
 import { CATALOGUE } from '../x32/catalogue.js';
 import { BUTTONS } from '../companion.js';
@@ -239,6 +239,29 @@ export function check(change, { current, serviceLock = false, limits, phantomCha
 }
 
 /**
+ * How much louder one change makes its channel or mix, in dB, with what it counts towards. Gain, trim and
+ * make-up gain count as they move; switching a compressor on brings in all the make-up gain it has stored.
+ * Null when the change isn't one of those; db is null when it can't be known.
+ */
+function louderBy(c, current, planned, phantomChannelsOf) {
+  const proc = processingAt(c.path);
+  const e = proc ? null : CATALOGUE.get(c.path);
+  const id = proc?.id ?? e?.setting;
+  const def = proc?.def ?? e?.def;
+  if (!LOUDER.has(id) && id !== 'comp') return null;
+  const keys = e ? [e.target] : proc.ch ? [proc.ch] : phantomChannelsOf?.(c.console, proc.headamp) ?? [proc.headamp + 1];
+  const on = c.path.replace(/\/dyn\/\w+$/, '/dyn/on');
+  if (id === 'comp') {
+    if (c.value !== 1 || current(c.path) === 1) return null;
+    const stored = planned(c.path.replace(/on$/, 'mgain'));
+    return { keys, mix: !!e, stored: true, db: stored === undefined ? null : PROCESSING.comp_makeup.dec(stored) };
+  }
+  // Make-up gain on a compressor that is off isn't heard until it's switched on, and is counted then.
+  if (id === 'comp_makeup' && planned(on) === 0) return null;
+  return { keys, mix: !!e, db: Math.max(0, dbMove(def, current(c.path), c.value)) };
+}
+
+/**
  * Check a whole plan. Changes that fail are moved to `refused` with the reason.
  * @param {Array} changes
  * @param {(console: string, path: string) => number|undefined} currentOf
@@ -269,16 +292,16 @@ export function checkPlan(changes, currentOf, { serviceLock = false, limitsOf, p
       sceneHas: c.action ? sceneHas(c.console) : undefined,
       backedUp: backedUp[c.console]
     });
-    const proc = r.ok && c.path ? processingAt(c.path) : null;
-    if (proc && LOUDER.has(proc.id)) {
-      const up = Math.max(0, dbMove(proc.def, currentOf(c.console, c.path), c.value));
-      const fed = proc.ch ? [proc.ch] : phantomChannelsOf?.(c.console, proc.headamp) ?? [proc.headamp + 1];
-      const most = serviceLock ? SERVICE_GAIN_DB : MAX_DB;
-      if (fed.some(ch => (louder.get(`${c.console}|${ch}`) ?? 0) + up > most + 1e-4 && (louder.get(`${c.console}|${ch}`) ?? 0) > 0 && up > 0)) {
-        refused.push({ ...c, reason: `With the other gain changes in this plan, the channel would go up more than ${most} dB.` });
-        continue;
-      }
-      for (const ch of fed) louder.set(`${c.console}|${ch}`, (louder.get(`${c.console}|${ch}`) ?? 0) + up);
+    const up = r.ok && c.path ? louderBy(c, p => currentOf(c.console, p), p => (edits.has(`${c.console}|${p}`) ? edits.get(`${c.console}|${p}`) : currentOf(c.console, p)), phantomChannelsOf) : null;
+    if (up) {
+      const most = MAX_DB;
+      const together = serviceLock ? SERVICE_GAIN_DB : MAX_DB;
+      const sofar = key => louder.get(`${c.console}|${key}`) ?? 0;
+      if (up.db === null) { refused.push({ ...c, reason: "Its make-up gain hasn't been read from the desk yet, so switching it on could be much louder." }); continue; }
+      if (up.db > most + 1e-4 && up.stored) { refused.push({ ...c, reason: `It has ${Math.round(up.db * 10) / 10} dB of make-up gain stored, so switching it on could raise the level by that much; the most in one plan is ${most} dB. Turn the make-up gain down first.` }); continue; }
+      if (up.db > 0 && up.keys.some(k => sofar(k) > 0 && sofar(k) + up.db > together + 1e-4)) { refused.push({ ...c, reason: `With the other gain changes in this plan, the ${up.mix ? 'mix' : 'channel'} would go up more than ${together} dB.` }); continue; }
+      for (const k of up.keys) louder.set(`${c.console}|${k}`, sofar(k) + up.db);
+      if (up.db > 0 && up.stored) { r.needsConfirm = true; r.confirmText = `switches on a compressor that adds ${Math.round(up.db * 10) / 10} dB of make-up gain`; }
     }
     if (r.ok) {
       if (c.path) edits.set(`${c.console}|${c.path}`, c.value);
@@ -289,6 +312,14 @@ export function checkPlan(changes, currentOf, { serviceLock = false, limitsOf, p
       if (c.path && routingAt(c.path)) noPatch.add(c.console);
       refused.push({ ...c, reason: r.reason });
     }
+  }
+  // Settings that only make sense together (a gate and its threshold) go in together or not at all.
+  const unitOf = c => (c.unit ? `${c.console}|${c.unit}` : null);
+  const broken = new Set(refused.map(unitOf).filter(Boolean));
+  if (broken.size && allowed.some(c => broken.has(unitOf(c)))) {
+    const again = checkPlan(changes.filter(c => !broken.has(unitOf(c))), currentOf, { serviceLock, limitsOf, phantomChannelsOf });
+    const left = allowed.filter(c => broken.has(unitOf(c))).map(c => ({ ...c, reason: `Left out with the rest of ${c.unit}: part of it was refused, and half of it could silence the channel or make it jump.` }));
+    return { ...again, refused: [...refused.filter(c => broken.has(unitOf(c))), ...left, ...again.refused] };
   }
   return { allowed, refused, needsConfirm: allowed.some(c => c.needsConfirm) };
 }

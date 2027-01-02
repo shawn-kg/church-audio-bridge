@@ -164,7 +164,7 @@ export function createServer(ctx) {
   const flows = ctx.flows ?? new Flows(ctx.dataDir);
   const sources = new Map(); // plan id -> the request it came from, kept an hour so an applied plan can still be saved as a flow
   /** What the page needs to offer a plan as a flow. */
-  const flowDraft = (id, src) => ({ plan: id, name: String(src.input.title || (src.tool === 'propose_button' ? 'Turn on Waves' : 'New button')).slice(0, 40), steps: stepWords(src), questions: questionsFor(src) });
+  const flowDraft = (id, src) => ({ plan: id, name: String(src.input.title || (src.tool === 'propose_button' ? (src.input.button === 'waves' ? 'Turn on Waves' : BUTTONS[src.input.button].label) : 'New button')).slice(0, 40), steps: stepWords(src), questions: questionsFor(src) });
   const troubleOpts = { lastLevel: (cid, p) => ctx.history?.lastLevel?.(cid, p) };
   // Each console's safety limits from the settings, and which channels a preamp feeds (for the 48V lock).
   const safetyOpts = consoles => ({
@@ -244,7 +244,9 @@ export function createServer(ctx) {
     try {
       await press(ctx.config.companion.url, ctx.config.companion.buttons[action]);
     } catch (e) {
-      for (const cid of desks) ctx.clients.get(cid)?.untag?.(source);
+      // It may have been pressed: keep putting what the desk reports down to it, and say so in History.
+      if (e.maybe) ctx.history.note({ console: desks[0], what: `Stream Deck button "${label}" sent, but Companion didn't answer: it may have been pressed`, source: 'the bridge page, with the team PIN' });
+      else for (const cid of desks) ctx.clients.get(cid)?.untag?.(source);
       throw e;
     }
     ctx.history.note({ console: desks[0], what: `Stream Deck button "${label}" pressed`, source: 'the bridge page, with the team PIN' });
