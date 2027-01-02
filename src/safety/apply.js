@@ -98,6 +98,13 @@ export class Applier {
    * @param {{title: string, by: string}} meta
    */
   async apply(changes, meta) {
+    // A Stream Deck button is pressed through Companion and can't be undone, so it leaves no undo record (History has it).
+    if (changes.length === 1 && changes[0].action === 'deckPress') {
+      const c = changes[0];
+      if (!meta.press) throw new Error("Stream Deck buttons can't be pressed from here.");
+      await meta.press(c.button);
+      return { undoId: null, results: [{ ...c, what: c.done, landed: true, detail: 'Companion pressed it.' }], landed: true };
+    }
     // Refuse up front if a console is missing, so a plan is never half-applied for that reason.
     for (const id of new Set(changes.map(c => c.console))) this._client(id);
     const id = `${new Date().toISOString().replace(/[:.]/g, '-')}_${crypto.randomBytes(3).toString('hex')}`;

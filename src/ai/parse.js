@@ -216,6 +216,17 @@ const NOT_HERE = [
   [/\b(?:delete|erase|clear) (?:the |a |that )?(?:scene|snapshot)\b/, 'The bridge never deletes scenes; do it at the desk.']
 ];
 
+/** "turn on Waves", "Waves on", "start SuperRack": the Stream Deck button. */
+function wavesOf(s) {
+  const W = '(?:the )?(?:waves|super ?rack)';
+  const all = re => new RegExp(`^(?:please |can you |could you |let's )?${re}(?: please)?[.!?]*$`).test(s);
+  if (all(`(?:(?:turn|switch) off ${W}|(?:turn|switch) ${W} off|${W} off|(?:stop|disable) ${W})`)) {
+    return { kind: 'unknown', understood: [], notUnderstood: ["The bridge can turn Waves on but not off. Do it on the Stream Deck."] };
+  }
+  if (!all(`(?:(?:turn|switch) on ${W}|(?:turn|switch) ${W} on|${W} on|(?:start|enable|use|load|open) ${W})`)) return null;
+  return { kind: 'button', button: 'waves', understood: ['Turn on Waves'], notUnderstood: [] };
+}
+
 /** "on the monitor X32" / "FOH": which console a request names, if any, and the text without it. */
 function consoleOf(s) {
   let m = s.match(/\b(?:on |for |in |to )?(?:both (?:the )?(?:consoles|desks|x32s|mixers|boards|sides)|both|the two (?:consoles|desks|x32s)|(?:foh|front of house) and (?:the )?monitors?(?: x32| desk| console)?|monitors? and (?:the )?foh)\b/);
@@ -534,6 +545,7 @@ function problemOf(s) {
  *   | {kind: 'scene', scenes: Array<{action: 'recall'|'save', console?: 'foh'|'mon'|'both', slot?: number, name?: string}>, understood: string[], notUnderstood: string[]}
  *   | {kind: 'troubleshoot', query: object, understood: string[], notUnderstood: string[]}
  *   | {kind: 'link', console: 'foh'|'mon', channels: number[], on: 0|1, understood: string[], notUnderstood: string[]}
+ *   | {kind: 'button', button: string, understood: string[], notUnderstood: string[]}
  *   | {kind: 'mix', console: 'mon', buses: number[], label: string, understood: string[], notUnderstood: string[]}
  *   | {kind: 'unknown', understood: string[], notUnderstood: string[]}}
  */
@@ -556,6 +568,9 @@ function parseText(text) {
   const longNames = deskNames.map(([n]) => n).filter(n => /\s/.test(n));
   const unnamed = longNames.length ? s0.replace(phraseRe(longNames), ' ') : s0;
   for (const [re, why] of NOT_HERE) if (re.test(unnamed)) return { kind: 'unknown', understood: [], notUnderstood: [why] };
+
+  const waves = wavesOf(unnamed);
+  if (waves) return waves;
 
   const asked = mixQuestionOf(s0);
   if (asked) return asked;
