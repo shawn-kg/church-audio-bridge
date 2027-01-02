@@ -7,18 +7,19 @@
 // One tool proposes: propose_changes turns the assistant's request into a plan through the same
 // rules, limits and lock as the rest of the bridge. It never writes: a person reviews the plan and
 // presses Apply with the team PIN. The assistant can only ask for mutes, faders, sends, DCAs,
-// main L/R, matrices, mute groups, names and colours (propose_changes), and scene recalls and
-// saves (propose_scene), and linking two neighbouring channels (propose_link). EQ, preamp gain,
-// 48V, routing, gates, compressors and inserts can't be asked for directly here.
+// main L/R, matrices, mute groups, names, colours, preamp gain, EQ, gates and compressors
+// (propose_changes), and scene recalls and saves (propose_scene), and linking two neighbouring
+// channels (propose_link). 48V, routing and inserts can't be asked for here.
 import { faderToDb, dbToFader, gainToDb, formatDb, quantize } from '../x32/law.js';
 import { describe, dcaList, muteGroupList, formatValue, COLORS } from '../x32/params.js';
 import { sceneList, sceneChanges } from '../scenes.js';
-import { NAME_OK } from '../safety/rules.js';
+import { NAME_OK, check } from '../safety/rules.js';
 import { channelInput, aes50Slot, physicalOut, IN_BLOCKS, OUT_BLOCKS, OUT_POS, TAPS, insertName, gateThrDb, dynThrDb, blockPlace, outSrcName } from '../x32/patch.js';
 import { walk, p16Source, isOnline, subgroupsOf, CONSOLE_LABEL } from '../diagnose/path.js';
 import { diagnose, PROBLEMS } from '../troubleshoot.js';
 import { CHANNELS, IN_EARS, WEDGES, MATRICES, P16S, AES50_LINK, P16_CONSOLE } from '../knowledge/setup.js';
 import { busLinks } from '../levels.js';
+import { PROCESSING, GAIN, PARTS, processingPath, channelProcessing, encodeSetting, decodeSetting, formatSetting, MAX_DB, SERVICE_GAIN_DB } from '../x32/processing.js';
 import { BUTTONS, parseLocation } from '../companion.js';
 import { planLink, movesTogether, linkPath, oddOf } from '../link.js';
 
@@ -33,6 +34,9 @@ const CONSOLE = { type: 'string', enum: ['foh', 'mon'], description: 'foh = the 
 const CHANNEL = { type: 'integer', minimum: 1, maximum: 32 };
 const BUS = { type: 'integer', minimum: 1, maximum: 16 };
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+
+const EVERYDAY = ['mute', 'unmute', 'fader', 'send_on', 'send_off', 'send_level', 'name', 'color'];
+const CHOICES = [...new Set(Object.values(PROCESSING).flatMap(d => d.choices || []))];
 
 export const TOOLS = [
   {
@@ -52,6 +56,12 @@ export const TOOLS = [
     kind: 'read',
     description: "Input channels on one console: name, where the signal comes from, mute, fader, how it reaches main L/R (straight or through subgroups), preamp gain and 48V, DCAs, mute groups, gate, compressor and insert. Leave channels out for all 32 in short form (no preamp, 48V, gate, compressor or insert).",
     input_schema: obj({ console: CONSOLE, channels: { type: 'array', items: CHANNEL, maxItems: 32 } }, ['console'])
+  },
+  {
+    name: 'get_processing',
+    kind: 'read',
+    description: 'Up to 4 input channels: preamp gain, trim, low cut, the four EQ bands, gate and compressor, every setting in its own units. Use it before proposing any of them.',
+    input_schema: obj({ console: CONSOLE, channels: { type: 'array', items: CHANNEL, minItems: 1, maxItems: 4 } }, ['console', 'channels'])
   },
   {
     name: 'get_mix',
@@ -121,7 +131,7 @@ export const TOOLS = [
   {
     name: 'propose_changes',
     kind: 'propose',
-    description: 'Propose console changes. This changes nothing: it builds a plan that a person reviews and applies with the team PIN, after the bridge checks it against the safety rules. Mutes, faders, sends, DCAs, main L/R, matrices, mute groups, names (12 characters) and scribble-strip colours. Give value_db (absolute) or change_db (relative) for levels. Changes on both consoles go in one call, so they make one plan. To build a new scene from a description, list the changes and add save_scenes (one per console, both consoles allowed): the plan makes the changes, then saves each console into a scene.',
+    description: 'Propose console changes. This changes nothing: it builds a plan that a person reviews and applies with the team PIN, after the bridge checks it against the safety rules. Mutes, faders, sends, DCAs, main L/R, matrices, mute groups, names (12 characters) and scribble-strip colours. Give value_db (absolute) or change_db (relative) for levels. Also preamp gain (console foh), trim, low cut, EQ, gate and compressor on an input channel (call get_processing first): give value for a number in the units listed there, choice for on/off or a type, or change_db to move a dB setting. No dB setting may move more than 6 dB in one plan; gain and trim at most 3 dB during the service. Changes on both consoles go in one call, so they make one plan. To build a new scene from a description, list the changes and add save_scenes (one per console, both consoles allowed): the plan makes the changes, then saves each console into a scene.',
     input_schema: obj({
       title: { type: 'string', maxLength: 80, description: 'Short title for the plan, e.g. "Red\'s in-ear: more keys"' },
       changes: {
@@ -131,7 +141,12 @@ export const TOOLS = [
         items: obj({
           console: CONSOLE,
           target: { type: 'string', pattern: '^(ch/([1-9]|[12]\\d|3[0-2])|auxin/[1-8]|bus/([1-9]|1[0-6])|dca/[1-8]|mtx/[1-6]|main|mute_group/[1-6])$', description: 'ch/13, auxin/5, bus/5, dca/2, mtx/3, main or mute_group/3' },
-          setting: { type: 'string', enum: ['mute', 'unmute', 'fader', 'send_on', 'send_off', 'send_level', 'name', 'color'], description: 'For a mute group, mute turns the group on and unmute turns it off. send_* need a channel target and bus. name needs name; color needs color.' },
+          setting: { type: 'string', enum: [...EVERYDAY, 'gain', ...Object.keys(PROCESSING), 'copy_processing'], description: 'For a mute group, mute turns the group on and unmute turns it off. send_* need a channel target and bus. name needs name; color needs color. gain to comp_mix need a channel target; eq_type, eq_hz, eq_gain and eq_q also need band. copy_processing copies parts of from_channel onto the target channel.' },
+          band: { type: 'integer', minimum: 1, maximum: 4, description: 'The EQ band, 1 (low) to 4 (high)' },
+          value: { type: 'number', minimum: -80, maximum: 20000, description: `For gain and processing: ${Object.entries({ gain: GAIN, ...PROCESSING }).filter(([, d]) => !d.choices).map(([k, d]) => `${k} ${Math.min(d.min, d.max)} to ${Math.max(d.min, d.max)}${d.unit ? ` ${d.unit}` : ''}`).join(', ')}` },
+          choice: { type: 'string', enum: CHOICES, description: `on or off for low_cut, eq, gate and comp. ${Object.entries(PROCESSING).filter(([, d]) => d.choices && d.choices.length !== 2).map(([k, d]) => `${k}: ${d.choices.join(', ')}`).join('. ')}` },
+          from_channel: CHANNEL,
+          parts: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'string', enum: Object.keys(PARTS) } },
           bus: BUS,
           name: { type: 'string', maxLength: 12, description: 'The new name, at most 12 characters' },
           color: { type: 'string', enum: COLORS.map(c => c.id), description: 'Scribble-strip colour; *_inv lights the whole strip' },
@@ -404,6 +419,20 @@ function outputsCarrying(c, bus) {
 /** The desk's own channel name, unless it is blank or just the default "Ch 13". */
 const ownName = v => (typeof v === 'string' && v.trim() && !/^ch\s*\d+$/i.test(v.trim()) ? v.trim() : null);
 
+function getProcessing({ console: cid, channels }, ctx) {
+  const c = need(ctx.consoles, cid);
+  return {
+    console: cid,
+    channels: [...new Set(channels)].map(ch => {
+      const settings = {};
+      for (const [id, band] of channelProcessing()) settings[band ? `${id} band ${band}` : id] = formatSetting(PROCESSING[id], c.get(processingPath(ch, id, band)));
+      const g = gainPath(c, cid, ch);
+      return { channel: ch, name: deskName(c, ch), preamp_gain: g.path ? formatSetting(GAIN, c.get(g.path)) : g.why, settings };
+    }),
+    note: `One plan moves a dB setting at most ${MAX_DB} dB, and gain or trim at most ${SERVICE_GAIN_DB} dB during the service.`
+  };
+}
+
 function getMix({ console: cid, bus }, ctx) {
   const c = need(ctx.consoles, cid);
   const links = busLinks(c);
@@ -536,6 +565,7 @@ export function resolveChange(rq, consoles) {
   const no = reason => ({ refused: { what: label, reason } });
   if (!isOnline(c)) return no(`The ${CONSOLE_LABEL[rq.console]} isn't connected.`);
   if (rq.setting === 'name' || rq.setting === 'color') return resolveLabel(rq, c, kind, n, no);
+  if (!EVERYDAY.includes(rq.setting)) return resolveProcessing(rq, c, kind, n, no);
   const sendSetting = rq.setting.startsWith('send_');
   if (sendSetting && kind !== 'ch') return no('Sends can only be set from a channel (target ch/N).');
   if (sendSetting && !rq.bus) return no('A send needs the bus it goes to.');
@@ -589,6 +619,87 @@ export function resolveChange(rq, consoles) {
       reason: `Asked for: ${rq.reason}`
     }
   };
+}
+
+/** The preamp behind a channel, when this desk may change it: only FOH's own inputs, one preamp each. */
+function gainPath(c, cid, ch) {
+  if (cid !== 'foh') return { why: 'on the FOH X32' };
+  const inp = channelInput(c, ch);
+  if (inp.headamp === null || inp.headamp === undefined) return { why: 'no preamp: this channel is fed from the card, USB or inside the desk' };
+  if (inp.headamp > 31) return { why: "its preamp isn't one of FOH's own inputs" };
+  return { path: `/headamp/${String(inp.headamp).padStart(3, '0')}/gain` };
+}
+
+/** What moves along when this channel is linked, by the desk's own link preferences. */
+function linkedNote(c, ch, id) {
+  const pref = id === 'gain' || id === 'trim' || id.startsWith('low_cut') ? 'hadly' : id.startsWith('eq') ? 'eq' : 'dyn';
+  return c.get(linkPath(oddOf(ch))) === 1 && c.get(`/config/linkcfg/${pref}`) === 1 ? ` (linked: channel ${ch % 2 ? ch + 1 : ch - 1} moves with it)` : '';
+}
+
+/** Preamp gain, trim, low cut, EQ, gate or compressor on an input channel. */
+function resolveProcessing(rq, c, kind, n, no) {
+  const id = rq.setting;
+  const def = id === 'gain' ? GAIN : PROCESSING[id];
+  if (kind !== 'ch') return no('Gain, EQ, gate and compressor can only be changed on input channels (ch/N) here.');
+  if (rq.console === 'mon' && n === 7) return no("The monitor X32's channel 7 is the booth talkback; the bridge never changes it.");
+  if (rq.bus) return no('bus is only for send settings.');
+  if (def.band && !rq.band) return no('Say which EQ band, 1 to 4.');
+  if (!def.band && rq.band) return no('band is only for the EQ band settings.');
+  let path;
+  if (id === 'gain') {
+    const g = gainPath(c, rq.console, n);
+    if (!g.path) return no(rq.console === 'foh' ? `Its preamp gain can't be changed here: ${g.why}.` : 'Preamp gain belongs to the FOH X32: change it there, or use trim on the monitor X32.');
+    path = g.path;
+  } else path = processingPath(n, id, rq.band);
+  const cur = c.get(path);
+  if (cur === undefined) return no("Its value now hasn't been read from the desk yet.");
+  if ([rq.value, rq.choice, rq.change_db].filter(x => x !== undefined).length !== 1) return no('Give one of value, choice or change_db.');
+  if (def.choices && rq.choice === undefined) return no(`Choose one of: ${def.choices.join(', ')}.`);
+  if (!def.choices && rq.choice !== undefined) return no('This setting takes a number (value).');
+  if (rq.change_db !== undefined && def.unit !== 'dB') return no('change_db is only for settings in dB.');
+  const value = encodeSetting(def, rq.choice ?? rq.value ?? decodeSetting(def, cur) + rq.change_db);
+  const range = def.choices ? def.choices.join(', ') : `${Math.min(def.min, def.max)} to ${Math.max(def.min, def.max)}${def.unit ? ` ${def.unit}` : ''}`;
+  if (value === undefined) return no(`The X32 has ${range} for ${def.what.replace('#', rq.band)}.`);
+  return procChange(rq.console, c, path, n, id, value, `Asked for: ${rq.reason}`);
+}
+
+function procChange(cid, c, path, n, id, value, reason) {
+  const def = id === 'gain' ? GAIN : PROCESSING[id];
+  const cur = c.get(path);
+  const what = describe(path, p => c.get(p));
+  const to = formatSetting(def, value);
+  if (Math.abs(cur - value) < 1e-4) return { same: { what, reason: `already ${to}` } };
+  let note = linkedNote(c, n, id);
+  if (id === 'gain') note += ' (also heard in the in-ears and the livestream)';
+  if (id === 'gate' && value === 1) note += ` (it stays shut below ${formatSetting(PROCESSING.gate_threshold, c.get(processingPath(n, 'gate_threshold')))})`;
+  return { change: { console: cid, path, value, what: `${cap(CONSOLE_LABEL[cid])}: ${what}, ${formatSetting(def, cur)} → ${to}${note}`, reason } };
+}
+
+/** Copy the low cut, EQ, gate or compressor of one channel onto another: all of it, or none when a step is too big. */
+function copyProcessing(rq, consoles, { serviceLock, stepMaxDb }) {
+  const c = consoles[rq.console];
+  const [kind, num] = rq.target.split('/');
+  const to = Number(num);
+  const from = rq.from_channel;
+  const label = `${cap(CONSOLE_LABEL[rq.console])}: copy to ${rq.target}`;
+  const no = reason => ({ refused: [{ what: label, reason }], changes: [], same: [] });
+  if (!isOnline(c)) return no(`The ${CONSOLE_LABEL[rq.console]} isn't connected.`);
+  if (kind !== 'ch' || !from || !rq.parts) return no('Copying needs from_channel, parts, and a channel to copy to.');
+  if (from === to) return no('Those are the same channel.');
+  const changes = [];
+  const same = [];
+  for (const [id, band] of channelProcessing()) {
+    if (!rq.parts.some(p => PARTS[p].includes(id))) continue;
+    const path = processingPath(to, id, band);
+    const value = c.get(processingPath(from, id, band));
+    if (value === undefined || c.get(path) === undefined) return no("The two channels' settings haven't all been read yet.");
+    const r = procChange(rq.console, c, path, to, id, value, `Copied from channel ${from}`);
+    if (r.same) { same.push(r.same); continue; }
+    const ok = check(r.change, { current: c.get(path), serviceLock, limits: { stepMaxDb, confirm: [], phantomLocked: [] }, get: p => c.get(p) });
+    if (!ok.ok) return no(`${describe(path, p => c.get(p))}: ${ok.reason} A copy is all or nothing, so do this one at the desk.`);
+    changes.push(r.change);
+  }
+  return { refused: [], changes, same: changes.length ? [] : [{ what: `Channel ${to}`, reason: `already matches channel ${from}` }] };
 }
 
 /** A name or colour change: the strip's config, within what the X32 holds. */
@@ -655,8 +766,13 @@ function proposeChanges({ title, changes, save_scenes: saves = [] }, ctx) {
   const refused = [];
   const same = [];
   const seen = new Set();
-  for (const rq of changes) {
-    const r = resolveChange(rq, ctx.consoles);
+  const resolved = changes.flatMap(rq => {
+    if (rq.setting !== 'copy_processing') return [resolveChange(rq, ctx.consoles)];
+    const r = copyProcessing(rq, ctx.consoles, { serviceLock: ctx.lockState().on, stepMaxDb: ctx.limitsOf(rq.console).stepMaxDb });
+    return [...r.refused.map(x => ({ refused: x })), ...r.same.map(x => ({ same: x })), ...r.changes.map(x => ({ change: x }))];
+  });
+  if (resolved.length > 120) throw new ToolError('That is more than 120 changes in one plan; ask for fewer.');
+  for (const r of resolved) {
     if (r.refused) refused.push(r.refused);
     else if (r.same) same.push(r.same);
     else {
@@ -749,6 +865,7 @@ const RUN = {
   get_status: getStatus,
   get_setup: getSetup,
   get_channels: getChannels,
+  get_processing: getProcessing,
   get_mix: getMix,
   get_routing: getRouting,
   get_meters: getMeters,

@@ -209,12 +209,61 @@ function actionOf(s) {
 
 /** What the bridge never changes, and what is planned for later. */
 const NOT_HERE = [
-  [/\b(?:eq|equali[sz]e|equali[sz]er|treble|bass boost|high ?pass|low ?cut)\b/, "The bridge can't change EQ yet; do it at the desk."],
-  [/\b(?:gain|trim|preamp|phantom|48 ?v)\b/, "The bridge can't change preamp gain yet, and 48V stays at the desk; do it there."],
-  [/\b(?:gate|compressor|comp|insert|reverb|delay|effects?|fx)\b/, "The bridge can't change gates, compressors, inserts or effects; do it at the desk."],
+  [/\b(?:phantom|48 ?v)\b/, '48V stays at the desk; do it there.'],
+  [/\b(?:insert|reverb|delay|effects?|fx)\b/, "The bridge can't change inserts or effects; do it at the desk."],
   [/\b(?:route|routing|patch|repatch)\b/, 'Routing is never changed by the bridge.'],
   [/\b(?:delete|erase|clear) (?:the |a |that )?(?:scene|snapshot)\b/, 'The bridge never deletes scenes; do it at the desk.']
 ];
+
+const PROC_WORDS = /\b(?:eq|equali[sz]\w*|treble|bass boost|high ?pass(?: filter)?|hpf|low ?cut|gain|trim|preamp|gates?|compressors?|comp)\b/;
+const PROC_HELP = 'For gain, EQ, gates and compressors without the AI, say one of: "gain on channel 13 up 2", "low cut on channel 13 at 100 Hz", "turn off the gate on channel 24", "EQ off on channel 5".';
+
+/** The plain forms of gain, trim, low cut, and EQ, gate or compressor on/off. Anything finer needs the AI or the desk. */
+function processingOf(raw, s0, unnamed) {
+  if (!PROC_WORDS.test(unnamed)) return null;
+  const no = why => ({ kind: 'unknown', understood: [], notUnderstood: [why] });
+  const c = consoleOf(s0);
+  const s = c.rest.replace(/\s+/g, ' ').trim();
+  const said = s.match(new RegExp(PROC_WORDS.source, 'g'));
+  if (said.length !== 1) return no(PROC_HELP);
+  const w = said[0];
+  const id = /gain|preamp/.test(w) ? 'gain' : w === 'trim' ? 'trim' : /high|hpf|low/.test(w) ? 'low_cut' : /gate/.test(w) ? 'gate' : /comp/.test(w) ? 'comp' : w === 'eq' ? 'eq' : null;
+  if (!id) return no(PROC_HELP);
+  let rest = s.replace(w, ' ');
+  const set = {};
+  const take = re => { const m = rest.match(re); if (m) rest = rest.replace(m[0], ' '); return m; };
+  if (id === 'gain' || id === 'trim') {
+    let m = take(/\b(up|raise|increase|down|lower|drop|reduce|decrease)\b(?: by)?(?: (\d+(?:\.\d+)?) ?(?:db|decibels?)?\b)?/);
+    if (m) {
+      const n = m[2] ?? take(/\bby (\d+(?:\.\d+)?) ?(?:db|decibels?)?\b/)?.[1];
+      if (n === undefined) return no(`By how much? Say "${id} on channel 13 up 2".`);
+      set.change_db = (/up|raise|increase/.test(m[1]) ? 1 : -1) * Number(n);
+    } else if ((m = take(/\b(?:to|at) ([+-]?\d+(?:\.\d+)?) ?(?:db|decibels?)?(?=\W|$)/))) set.value = Number(m[1]);
+    else return no(PROC_HELP);
+  } else {
+    const hz = id === 'low_cut' ? take(/\b(?:at|to) (\d+) ?(?:hz|hertz)?\b/) : null;
+    if (hz) set.hz = Number(hz[1]);
+    else {
+      const m = take(/\b(off|disable|remove|on|enable|add|put)\b/);
+      if (!m) return no(PROC_HELP);
+      // "turn off the gate on channel 5": the other "on" is only where.
+      set.choice = /off|disable|remove/.test(m[1]) || take(/\boff\b/) ? 'off' : 'on';
+    }
+  }
+  const { targets, rest: left } = targetsOf(spellOutLists(rest.replace(/\s+/g, ' ').trim()));
+  const bad = targets.find(t => t.bad);
+  if (bad) return no(bad.ask || `${bad.bad} (there's no such channel)`);
+  const chans = [...new Set(targets.flatMap(t => t.ch || []))];
+  if (!chans.length || targets.some(t => !t.ch)) return no(`Which channel? ${PROC_HELP}`);
+  if (left.replace(/\b(?:please|can|could|you|the|a|an|turn|switch|set|on|of|from|for|in|to|by|put|'s|s)\b|['’.,!?]/g, ' ').trim()) return no(PROC_HELP);
+  const title = raw.trim().replace(/\s+/g, ' ').slice(0, 70);
+  const changes = EACH(c.console).flatMap(con => chans.flatMap(ch => {
+    const item = more => ({ console: con, target: `ch/${ch}`, reason: title, ...more });
+    return set.hz ? [item({ setting: 'low_cut_hz', value: set.hz }), item({ setting: 'low_cut', choice: 'on' })] : [item({ setting: id, ...set })];
+  }));
+  if (changes.length > 40) return no('That is more than 40 changes at once; ask for fewer.');
+  return { kind: 'changes', title, input: { title, changes }, understood: [`${title} (${targets.map(t => t.label).join(', ')}, ${ON(c.console)})`], notUnderstood: [] };
+}
 
 /** "turn on Waves", "Waves on", "start SuperRack": the Stream Deck button. */
 function wavesOf(s) {
@@ -580,6 +629,9 @@ function parseText(text) {
 
   const labelled = sceneOf(raw, s0) || namesOf(raw, s0) || nameOf(raw, s0) || colourOf(raw, s0);
   if (labelled) return labelled;
+
+  const proc = processingOf(raw, s0, unnamed);
+  if (proc) return proc;
 
   const problem = problemOf(s0);
   if (problem) return { kind: 'troubleshoot', query: problem.query, understood: [problem.line], notUnderstood: [] };

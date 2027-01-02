@@ -28,6 +28,8 @@ export const CONFIRM_KINDS = Object.freeze({
   send: 'Send levels',
   name: 'Names',
   color: 'Colours',
+  eq: 'EQ and low cut',
+  dynamics: 'Gate and compressor',
   sceneSave: 'Saving scenes'
 });
 

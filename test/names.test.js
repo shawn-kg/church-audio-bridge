@@ -64,8 +64,9 @@ test('aux keys, buses, DCAs and matrices are found by name', () => {
   assert.deepEqual(hits('band down 2'), ['bus/3 fader']);
 });
 
-test('compressors and gain are still refused, whatever the strips are called', () => {
-  for (const t of ['turn on the comp on the keys', 'more gain on Visual Comp', 'turn off the compressor on Visual Comp']) assert.equal(parse(t, { names: names() }).kind, 'unknown', t);
+test('compressors and gain only work on input channels, whatever the strips are called', () => {
+  assert.deepEqual(hits('turn on the comp on the keys'), ['ch/17 comp', 'ch/18 comp']);
+  for (const t of ['more gain on Visual Comp', 'turn off the compressor on Visual Comp']) assert.equal(parse(t, { names: names() }).kind, 'unknown', t);
 });
 
 test('a name on two kinds of strip is asked about, unless the request says which', () => {

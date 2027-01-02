@@ -2,6 +2,8 @@
 import { faderToDb, gainToDb, formatDb } from './law.js';
 import { IN_BLOCKS, OUT_BLOCKS, AUX_IN_BLOCKS, OUT_LOCAL_A, OUT_LOCAL_B, OUT_POS, sourceName, outSrcName, userSourceName, insertName, TAPS, gateThrDb, dynThrDb, trimDb } from './patch.js';
 
+import { PROCESSING, channelProcessing, processingPath, processingAt, formatSetting } from './processing.js';
+
 const two = n => String(n).padStart(2, '0');
 const three = n => String(n).padStart(3, '0');
 
@@ -33,6 +35,10 @@ export function mirroredParams({ headamps = false } = {}) {
     add(`${p}/gate/thr`, 'f', 'gateThr');
     add(`${p}/dyn/on`, 'i', 'dynOn');
     add(`${p}/dyn/thr`, 'f', 'dynThr');
+    // The rest of its processing: low cut, EQ, gate and compressor (kind "p:<setting>").
+    for (const [id, band] of channelProcessing()) {
+      if (!['trim', 'gate', 'gate_threshold', 'comp', 'comp_threshold'].includes(id)) add(processingPath(c, id, band), PROCESSING[id].type, `p:${id}`);
+    }
     add(`${p}/insert/on`, 'i', 'insertOn');
     add(`${p}/insert/sel`, 'i', 'insertSel');
     // Where each pair of bus sends is taken from (pre or post fader): set on the odd bus.
@@ -225,6 +231,8 @@ export function describe(path, lookup = () => undefined) {
   if (path.endsWith('/insert/sel')) return `${who} insert`;
   const tap = path.match(/\/mix\/(\d+)\/type$/);
   if (tap) return `${who} sends to buses ${Number(tap[1])}–${Number(tap[1]) + 1}: tap point`;
+  const proc = processingAt(path);
+  if (proc?.ch) return `${who} ${proc.def.what.replace('#', proc.band)}`;
   if (/\/eq\//.test(path)) return `${who} EQ`;
   if (/\/gate\//.test(path)) return `${who} gate`;
   if (/\/dyn\//.test(path)) return `${who} compressor`;
@@ -267,6 +275,7 @@ export function muteGroupList(mask) {
 /** Turn a raw value into words for people, by the kind of setting. */
 export function formatValue(kind, value) {
   if (value === undefined || value === null) return '—';
+  if (kind?.startsWith('p:')) return formatSetting(PROCESSING[kind.slice(2)], value);
   switch (kind) {
     case 'on':
       return value ? 'unmuted' : 'muted';
@@ -346,6 +355,7 @@ export function categoryOf(kind) {
   if (kind === 'fader') return 'Faders';
   if (['routeIn', 'routeAuxIn', 'routeOut', 'routeLocalA', 'routeLocalB', 'routeSwitch', 'userIn', 'userOut', 'source', 'outSrc', 'outPos', 'tap'].includes(kind)) return 'Patch and routing';
   if (['gateOn', 'gateThr', 'dynOn', 'dynThr', 'insertOn', 'insertSel', 'trim'].includes(kind)) return 'Gate, compressor and inserts';
+  if (kind?.startsWith('p:')) return PROCESSING[kind.slice(2)].group === 'eq' ? 'EQ and low cut' : 'Gate, compressor and inserts';
   if (kind === 'name' || kind === 'color') return 'Names and colours';
   if (kind === 'sceneName' || kind === 'sceneNotes' || kind === 'sceneHas' || kind === 'sceneCurrent') return 'Scenes';
   return 'Other';

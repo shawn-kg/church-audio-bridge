@@ -250,7 +250,8 @@ export function defaultValue(p) {
     case 'routeOut': return p.path.includes('/OUT/') ? 0 : { '1-8': 0, '9-16': 1, '17-24': 2, '25-32': 3, '33-40': 4, '41-48': 5 }[p.path.split('/').pop()] ?? 0;
     case 'routeLocalA': return p.path.endsWith('/1-4') ? 20 : 21;
     case 'routeLocalB': return p.path.endsWith('/5-8') ? 20 : 21;
-    default: return 0;
+    // Processing: the middle of every range, and everything switched off.
+    default: return p.kind.startsWith('p:') && p.type === 'f' ? 0.5 : 0;
   }
 }
 

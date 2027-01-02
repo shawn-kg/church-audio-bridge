@@ -35,6 +35,9 @@ function startClients() {
     });
     client.on('synced', ({ missing }) => {
       log(`${c.label}: live copy ready${missing ? `, ${missing} settings did not answer` : ''}`);
+    });
+    client.on('filled', ({ missing }) => {
+      log(`${c.label}: EQ and dynamics read${missing ? `, ${missing} settings did not answer` : ''}`);
       maybeStartupSnapshot();
     });
     client.on('error', err => log(`${c.label}: ${err.message}`));
@@ -79,7 +82,7 @@ let fallbackTimer = null;
 function maybeStartupSnapshot(force = false) {
   if (startupDone) return;
   const all = [...clients.values()];
-  if (!force && !all.every(c => c.synced)) return;
+  if (!force && !all.every(c => c.synced && c.filled)) return;
   if (!all.some(c => c.synced)) return;
   startupDone = true;
   clearTimeout(fallbackTimer);

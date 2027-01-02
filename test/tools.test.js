@@ -43,15 +43,15 @@ function ctxFor(consoles, { lock = false } = {}) {
 const both = (fohOpts, monOpts) => ({ foh: church('foh', fohOpts), mon: church('mon', monOpts) });
 const ok = r => { assert.equal(r.ok, true, r.error); return r.result; };
 
-test('every tool has a strict object schema, and the list never offers EQ, gain, 48V or routing', () => {
+test('every tool has a strict object schema, and the list never offers 48V, routing or inserts', () => {
   for (const t of TOOLS) {
     assert.equal(t.input_schema.type, 'object', t.name);
     assert.equal(t.input_schema.additionalProperties, false, t.name);
   }
   assert.deepEqual(TOOLS.filter(t => t.kind === 'propose').map(t => t.name), ['propose_changes', 'propose_scene', 'propose_link', 'propose_button']);
   const item = TOOLS.find(t => t.name === 'propose_changes').input_schema.properties.changes.items.properties;
-  assert.doesNotMatch(JSON.stringify([item.target, item.setting]), /headamp|phantom|\bgain\b|\beq\b|routing|insert|gate/i);
-  assert.deepEqual(item.setting.enum, ['mute', 'unmute', 'fader', 'send_on', 'send_off', 'send_level', 'name', 'color']);
+  assert.doesNotMatch(JSON.stringify([item.target, item.setting]), /headamp|phantom|48|routing|insert/i);
+  assert.deepEqual(item.setting.enum.slice(0, 8), ['mute', 'unmute', 'fader', 'send_on', 'send_off', 'send_level', 'name', 'color']);
   assert.deepEqual(toolSpecs().map(t => Object.keys(t)), TOOLS.map(() => ['name', 'description', 'input_schema']));
 });
 
