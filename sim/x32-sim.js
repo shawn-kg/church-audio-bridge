@@ -10,6 +10,7 @@ import dgram from 'node:dgram';
 import { fileURLToPath } from 'node:url';
 import { encode, decode } from '../src/osc.js';
 import { mirroredParams, channelSettings } from '../src/x32/params.js';
+import { CATALOGUE } from '../src/x32/catalogue.js';
 import { encodeMeterBlob } from '../src/x32/meters.js';
 
 export class X32Sim {
@@ -34,6 +35,11 @@ export class X32Sim {
       if (this.types.has(s.path)) continue;
       this.types.set(s.path, s.type);
       this.values.set(s.path, s.type === 'f' ? 0.5 : 0);
+    }
+    for (const e of CATALOGUE.values()) {
+      if (this.types.has(e.path)) continue;
+      this.types.set(e.path, e.type);
+      this.values.set(e.path, e.type === 's' ? '' : e.kind === 'on' || e.kind === 'main' ? (e.type === 'i' ? 1 : 0) : e.type === 'i' || e.def.level ? 0 : 0.5);
     }
     this.copyOnLink = true; // tests turn this off
   }

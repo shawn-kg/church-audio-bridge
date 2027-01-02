@@ -14,7 +14,7 @@ import { diagnose, PROBLEMS, p16Choices, traceChoices } from './troubleshoot.js'
 import { parse } from './ai/parse.js';
 import { PROVIDERS, providerFor, providersFrom } from './ai/providers.js';
 import { runAgent, isProviderTrouble } from './ai/agent.js';
-import { runTool, toolSpecs, describeMix, deskNames } from './ai/tools.js';
+import { runTool, runToolLive, refreshListed, toolSpecs, describeMix, deskNames } from './ai/tools.js';
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { GROUPS, buildSetup } from './setups.js';
 import { listMixes, strips, buildLevels } from './levels.js';
@@ -571,7 +571,7 @@ export function createServer(ctx) {
         const body = await readJson(req);
         if (!authorized(req, body)) return denied(res);
         if (!toolLimiter()) return send(res, 429, { error: 'Too many requests; wait a minute.' });
-        const r = runTool(m[1], body.input || {}, toolCtx());
+        const r = await runToolLive(m[1], body.input || {}, toolCtx());
         return send(res, r.ok ? 200 : 400, r.ok ? r.result : { error: r.error });
       }
 
@@ -685,7 +685,7 @@ export function createServer(ctx) {
           : p.kind === 'button' ? ['propose_button', { button: p.button }]
             : ['propose_changes', p.input];
         out.kind = 'changes';
-        const r = runTool(tool, input, { ...tc, propose: setup => (plan = tc.propose(setup)) });
+        const r = await runToolLive(tool, input, { ...tc, propose: setup => (plan = tc.propose(setup)) });
         if (!r.ok) return send(res, 200, { ...out, kind: 'unknown', notUnderstood: [...out.notUnderstood, r.error] });
         return send(res, 200, { ...out, plan, refused: plan ? [] : r.result.refused || [], alreadySo: r.result.already_so });
       }
@@ -699,6 +699,7 @@ export function createServer(ctx) {
         const consoles = { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') };
         // Check again against the consoles as they are now, and drop changes already made.
         const lock = lockState().on;
+        await refreshListed(plan.changes, consoles);
         const fresh = plan.changes.filter(c => c.action || consoles[c.console]?.get(c.path) !== c.value);
         const checked = checkPlan(fresh, (cid, p) => consoles[cid]?.get(p), { serviceLock: lock, ...safetyOpts(consoles) });
         const gate = serviceGate(checked, lock);

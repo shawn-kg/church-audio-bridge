@@ -11,6 +11,7 @@ import dgram from 'node:dgram';
 import { EventEmitter } from 'node:events';
 import { encode, decode } from '../osc.js';
 import { mirroredParams, channelSettings } from './params.js';
+import { CATALOGUE } from './catalogue.js';
 import { BANKS, LAYOUT, CHANNEL_COUNT, decodeMeterBlob, levelToDb } from './meters.js';
 
 const X32_PORT = 10023;
@@ -43,6 +44,7 @@ export class X32Client extends EventEmitter {
     this.target = parseHost(host);
     this.params = new Map(mirroredParams({ headamps }).map(p => [p.path, p]));
     this.values = new Map(); // path -> value
+    this.extra = new Map(); // settings read only when asked for (catalogue.js), kept up to date by the desk's change reports
     this.status = 'stopped'; // stopped | connecting | syncing | online | offline
     this.info = null; // { ip, name, model, version }
     this.lastHeard = 0;
@@ -99,7 +101,7 @@ export class X32Client extends EventEmitter {
 
   /** The mirrored value of one setting, or undefined. */
   get(path) {
-    return this.values.get(path);
+    return this.values.has(path) ? this.values.get(path) : this.extra.get(path);
   }
 
   /**
@@ -156,7 +158,7 @@ export class X32Client extends EventEmitter {
    * The change is tagged as the bridge's own when the console reports it back.
    */
   write(path, type, value) {
-    if (!this.socket || !(this.params.has(path) || LINK_WRITES.has(path))) throw new Error(`Can't write ${path}`);
+    if (!this.socket || !(this.params.has(path) || LINK_WRITES.has(path) || CATALOGUE.has(path))) throw new Error(`Can't write ${path}`);
     this._own.set(path, { value, until: Date.now() + 5000 });
     this._sendWithArgs(path, [{ type, value }]);
   }
@@ -213,6 +215,17 @@ export class X32Client extends EventEmitter {
       this._waiters.set(path, list);
       this._send(path);
     });
+  }
+
+  /** Read catalogue settings that aren't mirrored, straight from the desk. Ones that don't answer are forgotten, so nothing is planned on an old value. */
+  async readExtra(paths) {
+    const want = [...new Set(paths)].filter(p => CATALOGUE.has(p) && !this.params.has(p));
+    for (let i = 0; i < want.length; i += 16) {
+      await Promise.all(want.slice(i, i + 16).map(async p => {
+        const v = await this.readBack(p, this.timing.extra ?? 800) ?? await this.readBack(p, this.timing.extra ?? 800);
+        if (v === undefined) this.extra.delete(p); else this.extra.set(p, v);
+      }));
+    }
   }
 
   /** Tag the changes the console reports in the next few seconds (a link copies settings by itself). */
@@ -300,16 +313,18 @@ export class X32Client extends EventEmitter {
 
     if (msg.args.length === 0) return;
     const value = msg.args[0].value;
-    const param = this.params.get(msg.address);
+    const listed = this.extra.has(msg.address);
+    const param = this.params.get(msg.address) ?? (listed ? CATALOGUE.get(msg.address) : undefined);
     if (!param) {
       // Not mirrored: only an answer to a readBack() is of interest.
       const asked = this._waiters.get(msg.address);
       if (asked) { this._waiters.delete(msg.address); asked.forEach(f => f(value)); }
       return;
     }
-    const had = this.values.has(msg.address);
-    const old = this.values.get(msg.address);
-    this.values.set(msg.address, value);
+    const held = listed ? this.extra : this.values;
+    const had = held.has(msg.address);
+    const old = held.get(msg.address);
+    held.set(msg.address, value);
     // Changes are only reported once the first full read is done, so the initial load
     // doesn't flood the history, and only when the value really moved.
     const waiting = this._waiters.get(msg.address);
@@ -341,6 +356,7 @@ export class X32Client extends EventEmitter {
     this._syncing = true;
     this.synced = false;
     this.filled = false;
+    this.extra.clear();
     this._setStatus('syncing');
     this._send('/xremote');
     const wait = ms => new Promise(r => setTimeout(r, ms));

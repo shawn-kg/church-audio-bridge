@@ -3,6 +3,7 @@ import { faderToDb, gainToDb, formatDb } from './law.js';
 import { IN_BLOCKS, OUT_BLOCKS, AUX_IN_BLOCKS, OUT_LOCAL_A, OUT_LOCAL_B, OUT_POS, sourceName, outSrcName, userSourceName, insertName, TAPS, gateThrDb, dynThrDb, trimDb } from './patch.js';
 
 import { PROCESSING, channelProcessing, processingPath, processingAt, formatSetting } from './processing.js';
+import { CATALOGUE, entryWords, entryValue } from './catalogue.js';
 
 const two = n => String(n).padStart(2, '0');
 const three = n => String(n).padStart(3, '0');
@@ -178,6 +179,8 @@ const STRIP_WORD = { ch: 'Ch', auxin: 'Aux in', bus: 'Bus', mtx: 'Matrix', dca: 
  * @param {(path: string) => any} lookup  reads a mirrored value (for names)
  */
 export function describe(path, lookup = () => undefined) {
+  const listed = CATALOGUE.get(path);
+  if (listed && !(['dca', 'muteGrp'].includes(listed.kind) && listed.strip !== 'fxrtn')) return entryWords(listed, lookup);
   const link = path.match(/^\/config\/buslink\/(\d+)-(\d+)$/);
   const chl = path.match(/^\/config\/chlink\/(\d+)-(\d+)$/);
   if (chl) return `Channels ${chl[1]}–${chl[2]} stereo link`;
@@ -275,6 +278,7 @@ export function muteGroupList(mask) {
 /** Turn a raw value into words for people, by the kind of setting. */
 export function formatValue(kind, value) {
   if (value === undefined || value === null) return '—';
+  if (kind?.startsWith('c:')) return entryValue(CATALOGUE.get(kind.slice(2)), value);
   if (kind?.startsWith('p:')) return formatSetting(PROCESSING[kind.slice(2)], value);
   switch (kind) {
     case 'on':
@@ -355,6 +359,7 @@ export function categoryOf(kind) {
   if (kind === 'fader') return 'Faders';
   if (['routeIn', 'routeAuxIn', 'routeOut', 'routeLocalA', 'routeLocalB', 'routeSwitch', 'userIn', 'userOut', 'source', 'outSrc', 'outPos', 'tap'].includes(kind)) return 'Patch and routing';
   if (['gateOn', 'gateThr', 'dynOn', 'dynThr', 'insertOn', 'insertSel', 'trim'].includes(kind)) return 'Gate, compressor and inserts';
+  if (kind?.startsWith('c:')) return { eq: 'EQ and low cut', dynamics: 'Gate, compressor and inserts' }[CATALOGUE.get(kind.slice(2)).group] ?? 'Other';
   if (kind?.startsWith('p:')) return PROCESSING[kind.slice(2)].group === 'eq' ? 'EQ and low cut' : 'Gate, compressor and inserts';
   if (kind === 'name' || kind === 'color') return 'Names and colours';
   if (kind === 'sceneName' || kind === 'sceneNotes' || kind === 'sceneHas' || kind === 'sceneCurrent') return 'Scenes';
