@@ -16,6 +16,8 @@ import { PROVIDERS, providerFor, providersFrom } from './ai/providers.js';
 import { runAgent, isProviderTrouble } from './ai/agent.js';
 import { runTool, runToolLive, refreshListed, toolSpecs, describeMix, deskNames } from './ai/tools.js';
 import { Flows, PANELS, NAME_RE, questionsFor, choicesFor, withAnswers, stepWords } from './flows.js';
+import { buildRestore, PARTS as RESTORE_PARTS } from './restore.js';
+import { selfTest } from './selftest.js';
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { GROUPS, buildSetup } from './setups.js';
 import { listMixes, strips, buildLevels } from './levels.js';
@@ -306,7 +308,35 @@ export function createServer(ctx) {
         return send(res, 200, { changes: ctx.history.recent(limit) });
       }
 
-      if (route === 'GET /api/snapshots') return send(res, 200, { snapshots: ctx.history.snapshots().reverse() });
+      if (route === 'GET /api/snapshots') return send(res, 200, { snapshots: ctx.history.snapshots().reverse(), parts: RESTORE_PARTS });
+
+      // Put a console back to a snapshot: a plan like any other.
+      if (route === 'POST /api/snapshots/plan') {
+        const body = await readJson(req);
+        if (!authorized(req, body)) return denied(res);
+        const name = String(body.name ?? '');
+        if (!ctx.history.snapshots().includes(name)) return send(res, 404, { error: 'That snapshot is not there any more.' });
+        if (body.console !== 'foh' && body.console !== 'mon') return send(res, 400, { error: 'Pick which console.' });
+        const parts = (Array.isArray(body.parts) ? body.parts : []).filter(p => Object.hasOwn(RESTORE_PARTS, p));
+        if (!parts.length) return send(res, 400, { error: 'Pick what to restore.' });
+        const c = ctx.clients.get(body.console);
+        if (c?.status !== 'online' || !c.synced || (parts.includes('processing') && !c.filled)) return send(res, 409, { error: `${c?.label ?? 'That console'} isn't connected and read yet.` });
+        let snap;
+        try { snap = ctx.history.load(name); } catch { return send(res, 500, { error: "That snapshot's file can't be read." }); }
+        const setup = buildRestore(snap, body.console, parts, c);
+        if (setup.error) return send(res, 409, { error: setup.error });
+        return send(res, 200, makePlan(setup, { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') }));
+      }
+
+      // Settings → Check everything.
+      if (route === 'POST /api/selftest') {
+        const body = await readJson(req);
+        if (ctx.config.pins.team && !authorized(req, body)) return denied(res);
+        if (!toolLimiter()) return send(res, 429, { error: 'Too many requests; wait a minute.' });
+        const providers = () => Object.keys(PROVIDERS).map(id => ({ id, label: PROVIDERS[id].label, p: providerFor(ctx.config.ai, id, aiOpts()) })).filter(x => x.p)
+          .map(({ id, label, p }) => ({ id, label, test: async () => { const t = Date.now(); await p.chat({ system: 'Reply with the single word OK.', messages: [{ role: 'user', text: 'Are you there?' }], tools: [], signal: AbortSignal.timeout(20000) }); return { model: p.model, ms: Date.now() - t }; } }));
+        return send(res, 200, await selfTest({ clients: ctx.clients, config: ctx.config, dataDir: ctx.dataDir, providers, lock: lockState(), now: ctx.now ? ctx.now() : new Date() }));
+      }
 
       if (route === 'POST /api/snapshots') {
         const body = await readJson(req);

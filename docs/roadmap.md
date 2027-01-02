@@ -115,8 +115,8 @@ A scene could also carry each channel’s processing: “make a scene with a hig
 Smaller items from earlier work, not yet started:
 
 - [ ] Polish left from the Ask page review (2026-12-26): the phone keyboard stays up after Send; the service-lock line only shows inside Start up and on Status (on Ask only as a plan's tick box); a troubleshoot fix waiting in the conversation is only put away once Something wrong? is reopened; the header status line is a live region rebuilt every 2 s, so screen readers repeat it; the phone menu has no backdrop and doesn't move focus; the Start up plan reply repeats the whole plan title; "Check it" loads the troubleshoot list twice
-- [ ] Install-day self-test: one button that checks both consoles, Companion, the Mac and the AI keys, and reports what’s wrong
-- [ ] Restore from snapshot: put a console back to an after-service snapshot, as a plan
+- [x] Install-day self-test: Settings → Check everything (`src/selftest.js`), built 2027-01-02, simulator only. Both consoles (connection, settings read, lost answers, meters), the link between them, Companion, the Mac checks, the AI keys and the bridge itself. It changes nothing
+- [x] Restore from snapshot: History → Go back to a snapshot (`src/restore.js`), built 2027-01-02, simulator only. Pick levels, names, EQ and dynamics, or routing. The usual limits hold, so big jumps are refused and listed. Gain, trim, 48V, mute groups, inserts and effects are never restored
 - [x] Weekly team message: the weekly summary is emailed to the sound team through the church's Gmail (app password), after each Sunday's snapshot. Built 2026-12-19, tested against a fake mail server; the first real send happens at church. Set up in Settings → Weekly summary email
 - [ ] Weekly pull request for the audio explorer site with that week’s changes
 - [ ] Add the AI account instructions to the audio explorer site

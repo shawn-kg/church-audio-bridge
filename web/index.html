@@ -224,6 +224,17 @@
       </div>
     </div>
     <div class="card">
+      <h2>Go back to a snapshot</h2>
+      <p class="note">Builds a plan to put a console back as it was. Nothing changes until it's applied, and Undo works as usual. Big jumps are refused by the limits and listed, so you can do them at the desk.</p>
+      <form id="restore-form" class="form">
+        <label>Snapshot <select name="snapshot"></select></label>
+        <label>Console <select name="console"><option value="foh">FOH X32</option><option value="mon">Monitor X32</option></select></label>
+        <div id="restore-parts" class="groups" role="group" aria-label="What to put back"></div>
+        <button class="btn" type="submit">Build the plan</button>
+        <p id="restore-msg" class="msg" role="status"></p>
+      </form>
+    </div>
+    <div class="card">
       <h2>Recent changes</h2>
       <p class="note">Every change to either console, from the desk, the iPad or the Stream Deck. Moves are logged once the setting has settled for 2 seconds.</p>
       <ol id="changes" class="changes"></ol>
@@ -231,6 +242,13 @@
   </section>
 
   <section id="tab-setup" class="panel-tab" hidden>
+    <div class="card">
+      <h2>Check everything</h2>
+      <p class="note">For install day, or when something seems off: checks both consoles, the link between them, Companion, Waves on this Mac, the AI keys and the bridge itself. It changes nothing and presses nothing.</p>
+      <button id="selftest" class="btn" type="button">Check everything</button>
+      <p id="selftest-msg" class="verdict" role="status"></p>
+      <div id="selftest-list"></div>
+    </div>
     <div class="card">
       <h2>Console addresses</h2>
       <p class="note">Find the consoles on this computer's networks, or type their addresses. The FOH X32 is on the Ethernet network; the monitor X32 is on VoxNet2.4GHz.</p>

@@ -440,7 +440,7 @@
     for (const [id, label] of [['foh', 'FOH X32'], ['mon', 'Monitor X32']]) {
       const ch = plan.changes.filter(c => c.console === id);
       // A fix or a Levels change touches one console; don't list the other as "already right".
-      if (!ch.length && /^(Fix|Levels):|^(Recall scene|Save a scene)|^Ask: (Link|Unlink) channels|^Ask: (Turn on Waves|Load )/.test(plan.title)) continue;
+      if (!ch.length && /^(Fix|Levels):|^Restore the |^(Recall scene|Save a scene)|^Ask: (Link|Unlink) channels|^Ask: (Turn on Waves|Load )/.test(plan.title)) continue;
       const g = el('div', 'plan-group');
       const head = `${label}: ${ch.length ? `${ch.length} change${ch.length === 1 ? '' : 's'}` : 'already right'}`;
       const ul = el('ul');
@@ -1077,7 +1077,46 @@
     list.replaceChildren(...h.changes.map(changeItem));
     if (!h.changes.length) list.append(el('li', null, 'No changes logged yet.'));
     $('#summary').textContent = s.text;
+    loadSnapshots();
   }
+  const SNAP_WORD = { startup: 'when the bridge started', 'after-service': 'after the service', manual: 'taken by hand', reconnect: 'after a settings change' };
+  async function loadSnapshots() {
+    const { snapshots, parts } = await api('/api/snapshots');
+    const f = $('#restore-form');
+    const keep = f.snapshot.value;
+    f.snapshot.replaceChildren(...snapshots.slice(0, 60).map(n => {
+      const m = n.match(/^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-\d+Z_(.+)\.json$/);
+      const o = el('option', null, m ? `${new Date(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, ${SNAP_WORD[m[5]] ?? m[5]}` : n);
+      o.value = n;
+      return o;
+    }));
+    if (snapshots.includes(keep)) f.snapshot.value = keep;
+    f.querySelector('button').disabled = !snapshots.length;
+    if (!snapshots.length) f.snapshot.append(el('option', null, 'None yet: one is taken soon after the bridge starts'));
+    const box = $('#restore-parts');
+    if (!box.childElementCount) for (const [id, word] of Object.entries(parts)) {
+      const l = el('label');
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.value = id;
+      cb.checked = id === 'levels';
+      l.append(cb, document.createTextNode(word));
+      box.append(l);
+    }
+  }
+  $('#restore-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target;
+    const msg = $('#restore-msg');
+    msg.className = 'msg';
+    msg.textContent = '';
+    try {
+      const p = await act('/api/snapshots/plan', { name: f.snapshot.value, console: f.elements.console.value, parts: [...f.querySelectorAll('#restore-parts input:checked')].map(c => c.value) });
+      showTab('ask');
+      afterApply = null;
+      toNewest(planReply(p, 'History', `${p.title}: here's the plan. Nothing has changed yet.`));
+    } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
+  });
   $('#take-snapshot').addEventListener('click', async () => {
     try {
       await act('/api/snapshots', { afterService: true });
@@ -1086,6 +1125,25 @@
   });
 
   /* ---------- setup ---------- */
+  $('#selftest').addEventListener('click', async e => {
+    const b = e.currentTarget;
+    const msg = $('#selftest-msg');
+    b.disabled = true;
+    msg.className = 'verdict';
+    msg.textContent = 'Checking… (up to half a minute)';
+    $('#selftest-list').replaceChildren();
+    try {
+      const r = await act('/api/selftest');
+      msg.className = `verdict ${r.problems ? 'problem' : 'fine'}`;
+      msg.textContent = r.problems ? `${r.problems} problem${r.problems === 1 ? '' : 's'} to fix.` : 'No problems found.';
+      for (const g of new Set(r.items.map(x => x.group))) {
+        const ol = el('ol', 'steps');
+        ol.append(...r.items.filter(x => x.group === g).map(stepItem));
+        $('#selftest-list').append(el('h3', null, g), ol);
+      }
+    } catch (err) { msg.className = 'verdict problem'; msg.textContent = err.message; }
+    b.disabled = false;
+  });
   async function loadSetup() {
     const s = await api('/api/setup');
     const f = $('#setup-form');

@@ -116,6 +116,8 @@ Check the Mac mini’s clock and time zone are right (**System Settings → Gene
 
 ## First checks against the desks
 
+Start with **Settings → Check everything**. It tests both consoles, the link between them, Companion, Waves, the AI keys and the bridge in one go, and changes nothing. Fix whatever it marks Problem, then carry on below.
+
 Everything the bridge knows about the X32’s messages comes from an unofficial protocol document and the church’s scene files, and has only been tried on a simulator. These checks confirm it reads and writes the real desks correctly. Do them in order, outside a service, with someone at each desk. Tick each one; write down what differs, for `docs/status.md`.
 
 **Reading (nothing changes)**
