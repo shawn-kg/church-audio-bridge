@@ -60,7 +60,7 @@ Flows can be renamed, changed or retired the same way, by asking.
 
 ## 1. Turn on Waves from Ask
 
-**Corrected 2027-01-02 (owner): the Waves button on the Stream Deck does not open SuperRack.** The 2026-12-26 decision assumed it did. A person opens SuperRack first; the bridge checks the Mac before pressing and refuses while it isn't ready. Whether the bridge should open SuperRack itself is for the owner to decide.
+**Corrected 2027-01-02 (owner): the Waves button on the Stream Deck does not open SuperRack.** The 2026-12-26 decision assumed it did. **Decided the same day: the bridge opens it.** Applying Turn on Waves with SuperRack closed opens it and stops. A person checks that the Sunday session loaded, which the bridge can't see, and applies again; only then is the button pressed.
 
 How it works on the page:
 
@@ -81,7 +81,7 @@ Check at church first:
 
 - [ ] The bridge reports SuperRack as running when it’s open (it looks for a program named “SuperRack Performer”)
 - [ ] The Waves button in Settings points at the right Stream Deck button
-- [ ] With SuperRack closed, Turn on Waves refuses and nothing is pressed
+- [ ] With SuperRack closed, Turn on Waves opens it and presses nothing; applying again once it has loaded presses the button
 
 One limit: the bridge can’t see which session SuperRack loaded. Leave the Sunday session loaded when closing SuperRack after a service.
 

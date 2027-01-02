@@ -4,7 +4,7 @@ _Read this first in every session; update it in every pull request. Newest entri
 
 ## Where things stand (2027-01-02)
 
-- **The rest of the roadmap is a stack of pull requests** (simulator only; no real desk, Companion, SuperRack or hosted AI tried): #12 Start up buttons, #14 Waves, #13 processing, #15 routing, #16 any X32 command, #17 flows, #18 self-test and restore, #19 Ask page polish, #20 SuperRack checked before Waves. #21 fixes from the review of all of them. Don't put the bridge on the Mac mini with only part of the stack: #14 is only safe with #20, and #13 to #18 need the review fixes. Merge them in that order with merge commits, not squash, so each one's base stays in the next one's history.
+- **The rest of the roadmap is a stack of pull requests** (simulator only; no real desk, Companion, SuperRack or hosted AI tried): #12 Start up buttons, #14 Waves, #13 processing, #15 routing, #16 any X32 command, #17 flows, #18 self-test and restore, #19 Ask page polish, #20 SuperRack checked before Waves. #21 fixes from the review of all of them, #PRNUM opening SuperRack. Don't put the bridge on the Mac mini with only part of the stack: #14 is only safe with #20, and #13 to #18 need the review fixes. Merge them in that order with merge commits, not squash, so each one's base stays in the next one's history.
 - Not built: the effects racks, stage-box preamps, bus and matrix links, automixer, talkback, snippets (no trusted list of values yet), and the two audio explorer site items (another repository).
 
 - Phases 4.0–4.6 are done: live view, Start up, Levels, Troubleshoot, Ask (simple reader plus Gemini/Groq), names, colours, scenes, one plan for both consoles, 5-hour PIN session, Muted/Unmuted wording.
@@ -48,12 +48,11 @@ At church next time:
 
 ## Next
 
-0. **Ask the owner: should the bridge open SuperRack itself?** The Waves button doesn't (owner, 2027-01-02), so a person has to open it first.
 1. **Merge the stack** (order above), then update the Mac mini outside a service.
 2. **Church test again** (owner, at church): the new page on a phone at the desk (Ask, both panels, Levels on Status, the Menu button), the fixes above, plus what wasn't reached last time:
    - moving a fader and pressing a mute on each desk shows on the page within a few seconds (the monitor desk is on Wi-Fi);
    - the bridge reports SuperRack as running when it's open (it looks for a process named "SuperRack Performer");
-   - the Waves button in Settings points at the right Stream Deck button, and Turn on Waves refuses while SuperRack is closed.
+   - the Waves button in Settings points at the right Stream Deck button, and Turn on Waves, with SuperRack closed, opens it and presses nothing until applied again.
 3. After church: fix what differs on the real desks before adding more. Then flows with several steps and moving Start up and Troubleshoot onto flows (`docs/roadmap.md`, Flows).
 
 Also at church: set up the weekly summary email (`docs/church-setup.md`, Weekly summary email) and check the test email arrives. It has only been tested against a fake mail server.
@@ -64,6 +63,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
+| 2027-01-02 | Turn on Waves opens SuperRack when it's closed, then waits for a person to check the session and apply again | shawn-kg/church-audio-bridge#PRNUM |
 | 2027-01-02 | Fixes from the review of #12 to #20: channel ranges read as values, stored make-up gain when a compressor is switched on, stale EQ after a dropout, gain with a repatch, aux outs on the link, restoring gates and linked pairs, unanswered Stream Deck presses, button names | shawn-kg/church-audio-bridge#21 |
 | 2027-01-02 | Waves: SuperRack and the USB card are checked before the button is pressed, and nothing is pressed while they aren't ready (the button doesn't open SuperRack). Aux In 5–6 "Visual Comp" confirmed as Spotify | shawn-kg/church-audio-bridge#20 |
 | 2027-01-02 | Ask page polish: lock line above the question box, phone keyboard and menu, waiting fixes put away by themselves, a quieter status line for screen readers | shawn-kg/church-audio-bridge#19 |

@@ -23,7 +23,7 @@ import { GROUPS, buildSetup } from './setups.js';
 import { listMixes, strips, buildLevels } from './levels.js';
 import { checkPlan } from './safety/rules.js';
 import { limitsFor, cleanSafety, CONFIRM_KINDS } from './safety/limits.js';
-import { macChecks } from './mac.js';
+import { macChecks, openSuperRack } from './mac.js';
 import { sendEmail, parseRecipients, EMAIL_OK, summaryEmail } from './email.js';
 import { sceneList, sceneChanges, findScenes } from './scenes.js';
 import { press, check as checkCompanion, BUTTONS, pressQuestion } from './companion.js';
@@ -261,9 +261,17 @@ export function createServer(ctx) {
     if (streams.size) broadcast('status', status());
   }, 2000);
 
-  /** Waves sends the vocals through SuperRack and the button doesn't open it, so with the Mac not ready they'd go silent. Returns why not, or null. */
+  /**
+   * Waves sends the vocals through SuperRack and the button doesn't open it, so with the Mac not ready they'd
+   * go silent. Returns why not, or null. When SuperRack is closed the bridge opens it, but never presses in the
+   * same go: it can't see whether the right session loaded, so a person looks and applies again.
+   */
   async function wavesNotReady() {
     const bad = (await (ctx.macChecks ?? macChecks)()).filter(c => c.status === 'problem');
+    if (bad.some(c => c.closed) && await (ctx.openSuperRack ?? openSuperRack)()) {
+      const rest = bad.filter(c => !c.closed).map(c => ` ${c.detail}`).join('');
+      return `SuperRack was closed, so the bridge is opening it on the Mac mini. Waves hasn't been pressed yet. When SuperRack has loaded, check it has the Sunday session, then apply again.${rest}`;
+    }
     return bad.length ? `Waves wasn't pressed: channels 8–16 would go silent. ${bad.map(c => c.detail).join(' ')} Then try again. If the Mac really is ready, press Waves on the Stream Deck.` : null;
   }
 

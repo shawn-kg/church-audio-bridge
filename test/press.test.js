@@ -9,6 +9,7 @@ import { EventEmitter } from 'node:events';
 import { createServer } from '../src/server.js';
 import { History } from '../src/history.js';
 import { hashPin } from '../src/config.js';
+import { openSuperRack } from '../src/mac.js';
 import { parse } from '../src/ai/parse.js';
 import { Applier } from '../src/safety/apply.js';
 import { checkPlan } from '../src/safety/rules.js';
@@ -79,8 +80,11 @@ test('"turn on Waves" in Ask: a plan, pressed only on Apply, with no undo record
   const applier = new Applier({ clients, dir });
   const buttons = { loadSunday: '', englishEars: '', malayalamEars: '', waves: '' };
   let open = false;
+  let opens = false;
+  let tries = 0;
   const server = createServer({
-    macChecks: async () => [{ title: 'SuperRack Performer is open', status: open ? 'ok' : 'problem', detail: open ? 'It is running.' : "SuperRack Performer isn't running." }],
+    macChecks: async () => [{ title: 'SuperRack Performer is open', status: open ? 'ok' : 'problem', closed: !open, detail: open ? 'It is running.' : "SuperRack Performer isn't running." }],
+    openSuperRack: async () => { tries++; return opens; },
     config: { port: 0, consoles: {}, pins: { team: hashPin('1234') }, ai: { provider: 'none', backup: 'none', models: {}, keys: {} }, companion: { url: `http://127.0.0.1:${deck.address().port}`, buttons } },
     dataDir: dir, clients, history: new History({ dir }), applier, takeSnapshot() {}, restartClients() {}, events: new EventEmitter(), now: () => new Date(2026, 11, 30, 12, 0)
   });
@@ -101,11 +105,26 @@ test('"turn on Waves" in Ask: a plan, pressed only on Apply, with no undo record
     assert.equal(pressed.length, 0, 'never pressed with SuperRack closed');
     assert.match((await post('/api/companion/press', { action: 'waves', confirm: true })).body.error, /would go silent/);
     assert.equal(pressed.length, 0);
+    opens = true;
+    const opening = await post(`/api/plans/${body.plan.id}/apply`, { confirmLive: true });
+    assert.equal(opening.status, 409);
+    assert.match(opening.body.error, /is opening it.*hasn't been pressed.*apply again/);
+    assert.deepEqual([tries, pressed.length], [3, 0], 'opening it never presses in the same go');
     open = true; // the same plan still applies
     const done = await post(`/api/plans/${body.plan.id}/apply`, { confirmLive: true });
     assert.deepEqual([done.status, done.body.landed, done.body.undoId], [200, true, null]);
     assert.deepEqual(pressed, ['/api/location/1/0/4/press']);
+    assert.equal(tries, 3, 'not opened again once it is running');
     assert.equal(applier.recent().length, 0);
     assert.equal((await post('/api/plans', { button: 'waves' })).body.title, 'Ask: Turn on Waves');
   } finally { server.close(); server.closeAllConnections(); deck.close(); deck.closeAllConnections(); }
+});
+
+test('SuperRack is opened by name, on a Mac only, and a failure is not taken for success', async () => {
+  const ran = [];
+  const exec = out => async (cmd, args) => { ran.push([cmd, ...args]); return out; };
+  assert.equal(await openSuperRack({ platform: 'darwin', exec: exec('') }), true);
+  assert.equal(await openSuperRack({ platform: 'darwin', exec: exec(null) }), false);
+  assert.equal(await openSuperRack({ platform: 'linux', exec: exec('') }), false);
+  assert.deepEqual(ran, Array(2).fill(['open', '-a', 'SuperRack Performer']));
 });
