@@ -487,7 +487,7 @@ function getHistory({ limit = 20, console: cid, contains }, ctx) {
   let list = ctx.history ? ctx.history.recent(500) : [];
   if (cid) list = list.filter(x => x.console === cid);
   if (contains) list = list.filter(x => String(x.what || '').toLowerCase().includes(contains.toLowerCase()));
-  return { changes: list.slice(0, limit).map(x => ({ time: x.time, console: x.console, what: x.what, from: x.from, to: x.to, by: x.source || null })) };
+  return { changes: list.slice(0, limit).map(x => ({ time: x.time, console: x.console, what: x.what, ...(x.event ? {} : { from: x.from, to: x.to }), by: x.source || null })) };
 }
 
 function diagnoseTool({ console: cid, channel, destination }, ctx) {

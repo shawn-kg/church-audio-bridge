@@ -218,6 +218,11 @@ export class X32Client extends EventEmitter {
     this._tag = { source, until: Date.now() + forMs };
   }
 
+  /** Take a tag back when what it was for didn't happen. */
+  untag(source) {
+    if (this._tag?.source === source) this._tag = null;
+  }
+
   _requeryPreamps() {
     clearTimeout(this._haTimer);
     this._haTimer = setTimeout(() => {

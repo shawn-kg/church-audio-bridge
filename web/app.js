@@ -10,7 +10,7 @@
   const api = async (url, opts = {}) => {
     const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) { const e = new Error(body.error || `Request failed (${res.status})`); e.needPin = !!body.needPin; e.confirmLink = !!body.confirmLink; throw e; }
+    if (!res.ok) { const e = new Error(body.error || `Request failed (${res.status})`); e.needPin = !!body.needPin; e.confirmLink = !!body.confirmLink; e.confirmPress = !!body.confirmPress; e.live = !!body.live; throw e; }
     return body;
   };
 
@@ -297,12 +297,21 @@
     scenePlan({ action: 'save', name: f.elements.name.value, note: f.elements.note.value, slot: f.elements.slot.value === '' ? undefined : Number(f.elements.slot.value) });
   });
 
+  /** Press a Stream Deck button: the bridge answers with what it will replace, and a person agrees first. */
+  async function pressDeck(action) {
+    try { await act('/api/companion/press', { action }); } catch (e) {
+      if (!e.confirmPress) throw e;
+      if (!confirm(e.message)) return false;
+      await act('/api/companion/press', { action, confirm: true, confirmLive: e.live });
+    }
+    return true;
+  }
   async function pressButton(action, label) {
     const msg = $('#start-msg');
     msg.className = 'msg';
     msg.textContent = `Pressing ${label}…`;
     try {
-      await act('/api/companion/press', { action });
+      if (!(await pressDeck(action))) { msg.textContent = 'Not pressed. Nothing was changed.'; return; }
       msg.className = 'msg ok';
       msg.textContent = `${label} pressed. Give the monitor X32 a moment if it was just turned on.`;
     } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
@@ -323,8 +332,7 @@
   $('#mac-refresh').addEventListener('click', loadMac);
   $('#waves-on').addEventListener('click', async () => {
     try {
-      await act('/api/companion/press', { action: 'waves' });
-      watchWaves();
+      if (await pressDeck('waves')) watchWaves();
     } catch (e) { alert(e.message); }
   });
   let wavesTimer = null;
@@ -896,7 +904,7 @@
     li.append(el('time', null, t.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })));
     const what = el('div');
     const label = lastStatus?.consoles.find(x => x.id === c.console)?.label || c.console;
-    what.append(document.createTextNode(`${label}: ${c.what}, ${c.from} → ${c.to}`));
+    what.append(document.createTextNode(c.event ? `${label}: ${c.what}` : `${label}: ${c.what}, ${c.from} → ${c.to}`));
     what.append(el('div', 'src', c.source));
     li.append(what);
     return li;

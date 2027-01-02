@@ -76,6 +76,14 @@ export class History extends EventEmitter {
     return line;
   }
 
+  /** Log something that happened but isn't one setting changing (a Stream Deck button pressed from the page). */
+  note({ console: cid, what, source }) {
+    const line = { time: new Date().toISOString(), console: cid, what, source, event: true };
+    fs.appendFileSync(path.join(this.dir, 'history', `${line.time.slice(0, 7)}.jsonl`), JSON.stringify(line) + '\n');
+    this.emit('logged', line);
+    return line;
+  }
+
   /** The most recent changes, newest first. */
   recent(limit = 200) {
     const dir = path.join(this.dir, 'history');

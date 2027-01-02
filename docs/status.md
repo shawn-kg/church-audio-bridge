@@ -56,6 +56,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
+| 2027-01-02 | Start up's Stream Deck buttons ask first (and again under the Sunday lock), say what they replace, and are logged; what the desk changes in the 10 s after a press is put down to it in History. The owner's decisions on routing, processing, flows and any X32 command recorded | shawn-kg/church-audio-bridge#12 |
 | 2026-12-30 | Ask finds aux ins, buses, DCAs and matrices by their desk names, knows routes through subgroups, reads lists ("channels 13 and 15", "mute keys and bass"), and asks rather than guessing | shawn-kg/church-audio-bridge#11 |
 | 2026-12-26 | Linking two channels from Ask, with a full Undo; EQ, gain, gate and compressor no longer ruled out for the AI (not editable yet) | shawn-kg/church-audio-bridge#10 |
 | 2026-12-26 | Roadmap gone through for the new page as far as Waves (decided: the Stream Deck button opens SuperRack); linking's question recorded | shawn-kg/church-audio-bridge#9 |
@@ -72,6 +73,8 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 | 2026-12 | Phase 4.6: names, colours, scenes; one plan for both consoles; plain wording | de7bfa7 … 656d17a |
 
 ## Things learned
+
+- The Start up buttons were the one way the bridge could change a desk with a single tap and no trace: the owner saw Waves go off and FX go back after renaming channels from the bridge (reported 2027-01-02, cause not confirmed). A rename only changes the live desk: loading a scene that was saved before it brings back the old names, FX and routing. History doesn't see FX settings or snippet loads, and recalling the scene that is already selected isn't reported as a scene change.
 
 - `node --test` runs files side by side but the tests in one file in turn, and each simulated desk takes about 4 s to read. Tests with their own simulator go in a `describe(..., { concurrency: true })` (`test/link.test.js`).
 - How a real X32 copies settings when linked over OSC isn't documented anywhere we found; the simulator's copy (odd onto even, by link preference) is our assumption.

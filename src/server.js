@@ -23,7 +23,7 @@ import { limitsFor, cleanSafety, CONFIRM_KINDS } from './safety/limits.js';
 import { macChecks } from './mac.js';
 import { sendEmail, parseRecipients, EMAIL_OK, summaryEmail } from './email.js';
 import { sceneList, sceneChanges, findScenes } from './scenes.js';
-import { press, check as checkCompanion } from './companion.js';
+import { press, check as checkCompanion, BUTTONS, pressQuestion } from './companion.js';
 import crypto from 'node:crypto';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
@@ -485,17 +485,26 @@ export function createServer(ctx) {
         const body = await readJson(req);
         if (!authorized(req, body)) return denied(res);
         const loc = ctx.config.companion.buttons[body.action];
-        if (loc === undefined) return send(res, 400, { error: 'Unknown button' });
+        if (!Object.hasOwn(BUTTONS, String(body.action)) || loc === undefined) return send(res, 400, { error: 'Unknown button' });
+        const lock = lockState().on;
+        // One tap is never enough: during the service the page also has to say it was checked at the desk.
+        if (body.confirm !== true || (lock && body.confirmLive !== true)) return send(res, 409, { error: pressQuestion(body.action, lock), confirmPress: true, live: lock });
         if (body.action === 'waves') {
           const checks = await macChecks();
           const bad = checks.find(c => c.status === 'problem');
           if (bad) return send(res, 409, { error: `Not turning Waves on yet: ${bad.detail}` });
         }
+        const { label, consoles: desks } = BUTTONS[body.action];
+        // What the desk reports next is put down to this press in the history, not to "desk, iPad or Stream Deck".
+        const source = `right after "${label}" was pressed on the bridge`;
+        for (const cid of desks) ctx.clients.get(cid)?.tagChanges?.(source, 10000);
         try {
           await press(ctx.config.companion.url, loc);
         } catch (e) {
+          for (const cid of desks) ctx.clients.get(cid)?.untag?.(source);
           return send(res, 502, { error: e.message });
         }
+        ctx.history.note({ console: desks[0], what: `Stream Deck button "${label}" pressed`, source: 'the bridge page, with the team PIN' });
         return send(res, 200, { ok: true });
       }
 
