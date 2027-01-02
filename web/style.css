@@ -269,3 +269,11 @@ fieldset.safety legend { padding: 0 6px; font-weight: 600; }
 #restore-form select, .flow-ask select, .flow-form select { width: 100%; max-width: 100%; min-width: 0; }
 #selftest { margin-top: 10px; }
 #selftest-list h3 { margin: 16px 0 4px; }
+
+/* The phone menu's backdrop: tap beside the menu to close it. */
+.menu-close { display: none; }
+@media (max-width: 819px) {
+  body.menu-open .menu-close { display: block; position: fixed; inset: 0; z-index: 9; border: 0; padding: 0; background: rgb(0 0 0 / .6); }
+}
+.ask-form { flex-wrap: wrap; }
+.ask-form .ask-lock { flex: 1 0 100%; margin: 0; color: var(--warn); font-size: 13px; }
