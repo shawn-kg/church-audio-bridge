@@ -56,7 +56,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
-| 2027-01-02 | Turn on Waves from Ask or Start up: one plan, then messages on SuperRack, the USB card and channels 8–16 | shawn-kg/church-audio-bridge#PRNUM |
+| 2027-01-02 | Turn on Waves from Ask or Start up: one plan, then messages on SuperRack, the USB card and channels 8–16 | shawn-kg/church-audio-bridge#14 |
 | 2027-01-02 | Start up's Stream Deck buttons ask first (and again under the Sunday lock), say what they replace, and are logged; what the desk changes in the 10 s after a press is put down to it in History. The owner's decisions on routing, processing, flows and any X32 command recorded | shawn-kg/church-audio-bridge#12 |
 | 2026-12-30 | Ask finds aux ins, buses, DCAs and matrices by their desk names, knows routes through subgroups, reads lists ("channels 13 and 15", "mute keys and bass"), and asks rather than guessing | shawn-kg/church-audio-bridge#11 |
 | 2026-12-26 | Linking two channels from Ask, with a full Undo; EQ, gain, gate and compressor no longer ruled out for the AI (not editable yet) | shawn-kg/church-audio-bridge#10 |
