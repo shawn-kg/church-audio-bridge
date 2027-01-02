@@ -4,7 +4,7 @@ _Read this first in every session; update it in every pull request. Newest entri
 
 ## Where things stand (2027-01-02)
 
-- **The rest of the roadmap is a stack of eight pull requests** (simulator only; no real desk, Companion, SuperRack or hosted AI tried): #12 Start up buttons, #14 Waves, #13 processing, #15 routing, #16 any X32 command, #17 flows, #18 self-test and restore, #PRNUM Ask page polish. Merge them in that order with merge commits, not squash, so each one's base stays in the next one's history.
+- **The rest of the roadmap is a stack of eight pull requests** (simulator only; no real desk, Companion, SuperRack or hosted AI tried): #12 Start up buttons, #14 Waves, #13 processing, #15 routing, #16 any X32 command, #17 flows, #18 self-test and restore, #19 Ask page polish. Merge them in that order with merge commits, not squash, so each one's base stays in the next one's history.
 - Not built: the effects racks, stage-box preamps, bus and matrix links, automixer, talkback, snippets (no trusted list of values yet), and the two audio explorer site items (another repository).
 
 - Phases 4.0–4.6 are done: live view, Start up, Levels, Troubleshoot, Ask (simple reader plus Gemini/Groq), names, colours, scenes, one plan for both consoles, 5-hour PIN session, Muted/Unmuted wording.
@@ -64,7 +64,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
-| 2027-01-02 | Ask page polish: lock line above the question box, phone keyboard and menu, waiting fixes put away by themselves, a quieter status line for screen readers | shawn-kg/church-audio-bridge#PRNUM |
+| 2027-01-02 | Ask page polish: lock line above the question box, phone keyboard and menu, waiting fixes put away by themselves, a quieter status line for screen readers | shawn-kg/church-audio-bridge#19 |
 | 2027-01-02 | Settings → Check everything (install-day self-test) and History → Go back to a snapshot (a plan, by parts, within the usual limits) | shawn-kg/church-audio-bridge#18 |
 | 2027-01-02 | Flows: a request applied 3 times is offered as a button; Add a button in Start up, Something wrong? and Levels. A button builds the same plan each time, without AI, and can ask whose in-ear or which channel | shawn-kg/church-audio-bridge#17 |
 | 2027-01-02 | The catalogue behind "any X32 command": EQ and compressors on mixes, pan, delay, polarity, DCA and mute group membership, effects returns, matrix sends | shawn-kg/church-audio-bridge#16 |
