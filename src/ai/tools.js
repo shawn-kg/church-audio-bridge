@@ -1005,7 +1005,9 @@ export function runTool(name, input, ctx) {
   const errs = validate(tool.input_schema, input ?? {});
   if (errs.length) return { ok: false, error: errs.join('; ') };
   try {
-    return { ok: true, result: RUN[name](input ?? {}, ctx) };
+    // A plan remembers the request it came from, so it can be saved as a flow.
+    const from = ctx.propose ? { ...ctx, propose: setup => ctx.propose({ ...setup, source: { tool: name, input: input ?? {} } }) } : ctx;
+    return { ok: true, result: RUN[name](input ?? {}, from) };
   } catch (e) {
     if (e instanceof ToolError) return { ok: false, error: e.message };
     throw e;

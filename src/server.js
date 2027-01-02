@@ -15,6 +15,7 @@ import { parse } from './ai/parse.js';
 import { PROVIDERS, providerFor, providersFrom } from './ai/providers.js';
 import { runAgent, isProviderTrouble } from './ai/agent.js';
 import { runTool, runToolLive, refreshListed, toolSpecs, describeMix, deskNames } from './ai/tools.js';
+import { Flows, PANELS, NAME_RE, questionsFor, choicesFor, withAnswers, stepWords } from './flows.js';
 import { CHANNELS, IN_EARS, WEDGES } from './knowledge/setup.js';
 import { GROUPS, buildSetup } from './setups.js';
 import { listMixes, strips, buildLevels } from './levels.js';
@@ -158,6 +159,10 @@ export function createServer(ctx) {
   };
   const denied = res => send(res, 403, { error: tooManyWrong() ? 'Too many wrong PINs; wait a minute.' : 'Enter the team PIN', needPin: true });
   const plans = new Map(); // id -> proposed plan, kept 15 minutes
+  const flows = ctx.flows ?? new Flows(ctx.dataDir);
+  const sources = new Map(); // plan id -> the request it came from, kept an hour so an applied plan can still be saved as a flow
+  /** What the page needs to offer a plan as a flow. */
+  const flowDraft = (id, src) => ({ plan: id, name: String(src.input.title || (src.tool === 'propose_button' ? 'Turn on Waves' : 'New button')).slice(0, 40), steps: stepWords(src), questions: questionsFor(src) });
   const troubleOpts = { lastLevel: (cid, p) => ctx.history?.lastLevel?.(cid, p) };
   // Each console's safety limits from the settings, and which channels a preamp feeds (for the 48V lock).
   const safetyOpts = consoles => ({
@@ -174,9 +179,11 @@ export function createServer(ctx) {
     checked.refused.unshift(...(setup.refused || []));
     const id = crypto.randomBytes(6).toString('hex');
     plans.set(id, { id, title: setup.title, changes: checked.allowed, createdAt: Date.now() });
+    for (const [k, v] of sources) if (Date.now() - v.at > 3600000) sources.delete(k);
+    if (setup.source && !setup.flow) sources.set(id, { ...setup.source, at: Date.now() });
     for (const [k, v] of plans) if (Date.now() - v.createdAt > 15 * 60000) plans.delete(k);
     const gate = serviceGate(checked, lockState().on);
-    return { id, title: setup.title, steps: (typeof setup.steps === 'function' ? setup.steps(checked.allowed) : setup.steps) || [], changes: checked.allowed, refused: checked.refused, confirmLive: gate.confirm, confirmText: gate.confirmText };
+    return { id, title: setup.title, steps: (typeof setup.steps === 'function' ? setup.steps(checked.allowed) : setup.steps) || [], changes: checked.allowed, refused: checked.refused, confirmLive: gate.confirm, confirmText: gate.confirmText, ...(sources.has(id) ? { flow: flowDraft(id, sources.get(id)) } : {}) };
   }
 
   /**
@@ -707,7 +714,51 @@ export function createServer(ctx) {
         if (checked.refused.length) return send(res, 409, { error: 'Something changed on the console since the plan was built. Build it again.', refused: checked.refused });
         plans.delete(plan.id);
         const result = await ctx.applier.apply(checked.allowed, { title: plan.title, by: 'team PIN', press: pressLogged });
-        return send(res, 200, result);
+        // The same kind of request, applied for the third time: offer it as a button.
+        const src = sources.get(plan.id);
+        const times = src && result.landed ? flows.applied(src) : 0;
+        return send(res, 200, times ? { ...result, suggest: { times, ...flowDraft(plan.id, src) } } : result);
+      }
+
+      /* ---------- flows: saved requests, as buttons ---------- */
+      if (route === 'GET /api/flows') {
+        const foh = ctx.clients.get('foh');
+        const nameOf = ch => foh?.get?.(`/ch/${String(ch).padStart(2, '0')}/config/name`)?.trim();
+        return send(res, 200, { panels: PANELS, flows: flows.list().map(f => ({ id: f.id, name: f.name, panel: f.panel, steps: stepWords(f), ask: f.ask.map(q => ({ kind: q.kind, label: q.label, was: q.was, choices: choicesFor(q.kind, nameOf) })) })) });
+      }
+      if (route === 'POST /api/flows') {
+        const body = await readJson(req);
+        if (!authorized(req, body)) return denied(res);
+        const source = sources.get(String(body.plan));
+        if (!source) return send(res, 404, { error: 'That request is too old to save. Ask for it again, then save it.' });
+        const name = String(body.name ?? '').trim();
+        if (!NAME_RE.test(name)) return send(res, 400, { error: 'Give the button a name of 1 to 40 characters.' });
+        if (flows.taken(name)) return send(res, 409, { error: `There is already a button called "${name}".` });
+        if (!Object.hasOwn(PANELS, String(body.panel))) return send(res, 400, { error: 'Pick where the button goes.' });
+        const f = flows.add({ name, panel: body.panel, source, ask: Array.isArray(body.ask) ? body.ask : [] });
+        return send(res, 200, { id: f.id, name: f.name, panel: f.panel });
+      }
+      m = url.pathname.match(/^\/api\/flows\/([a-f0-9]{12})\/(run|rename|retire)$/);
+      if (req.method === 'POST' && m) {
+        const body = await readJson(req);
+        if (!authorized(req, body)) return denied(res);
+        const flow = flows.get(m[1]);
+        if (!flow) return send(res, 404, { error: "That button isn't there any more." });
+        if (m[2] === 'retire') { flows.change(flow.id, { retired: new Date().toISOString() }); return send(res, 200, { ok: true }); }
+        if (m[2] === 'rename') {
+          const name = String(body.name ?? '').trim();
+          if (!NAME_RE.test(name)) return send(res, 400, { error: 'Give the button a name of 1 to 40 characters.' });
+          if (flows.taken(name, flow.id)) return send(res, 409, { error: `There is already a button called "${name}".` });
+          flows.change(flow.id, { name });
+          return send(res, 200, { ok: true });
+        }
+        const a = withAnswers(flow, body.answers);
+        if (a.error) return send(res, 400, { error: `Pick an answer first: ${a.error}` });
+        let plan = null;
+        const tc = toolCtx();
+        const r = await runToolLive(flow.tool, a.input, { ...tc, propose: setup => (plan = tc.propose({ ...setup, title: a.title, flow: true })) });
+        if (!r.ok) return send(res, 409, { error: r.error });
+        return send(res, 200, { title: a.title, plan, refused: plan ? [] : r.result.refused || [], alreadySo: r.result.already_so || [] });
       }
 
       if (route === 'GET /api/applied') return send(res, 200, { applied: ctx.applier.recent() });

@@ -60,6 +60,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
+| 2027-01-02 | Flows: a request applied 3 times is offered as a button; Add a button in Start up, Something wrong? and Levels. A button builds the same plan each time, without AI, and can ask whose in-ear or which channel | shawn-kg/church-audio-bridge#17 |
 | 2027-01-02 | The catalogue behind "any X32 command": EQ and compressors on mixes, pan, delay, polarity, DCA and mute group membership, effects returns, matrix sends | shawn-kg/church-audio-bridge#16 |
 | 2027-01-02 | Routing from Ask, the input patch included, with the signal before and after in the plan; scenes with routing are saved only once everything read back. The link between the desks and monitor channel 7 stay refused | shawn-kg/church-audio-bridge#15 |
 | 2027-01-02 | Turn on Waves from Ask or Start up: one plan, then messages on SuperRack, the USB card and channels 8–16 | shawn-kg/church-audio-bridge#14 |

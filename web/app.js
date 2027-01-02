@@ -504,6 +504,7 @@
       }
       showResult(r);
       if (inThread) toNewest($('#result-card'));
+      if (r.suggest) bubble('a', `That kind of request has now been applied ${r.suggest.times} times. Keep it as a button?`, flowForm(r.suggest, 'startup'), el('span', 'meta', 'Suggestion'));
       loadApplied();
       if (afterApply) afterApply();
       if (r.landed && r.results.some(x => x.action === 'deckPress' && x.button === 'waves')) followWaves();
@@ -867,6 +868,7 @@
   });
   $('#ask-new').addEventListener('click', () => {
     conversation = null;
+    addTo = null;
     parkCards();
     thread.replaceChildren();
     try { sessionStorage.removeItem(KEEP); } catch { /* fine */ }
@@ -895,6 +897,7 @@
         if (r.replacedPlans) bits.push('only its last plan is shown');
         fillReply(reply, r.answer, bits.join(' · '), notice);
         if (r.plan) { afterApply = null; reply.append(el('div', 'plan-anchor')); renderPlan(r.plan, reply); }
+        offerFlow(reply, r.plan);
         return;
       }
       // The simple reader.
@@ -915,12 +918,146 @@
         : 'Not sure what to do. Try one of the examples, Something wrong? above, or Levels on the Status page.';
       fillReply(reply, say, 'Simple reader', lists, notice);
       if (r.plan) { afterApply = null; reply.append(el('div', 'plan-anchor')); renderPlan(r.plan, reply); }
+      offerFlow(reply, r.plan);
     } catch (err) {
       const what = err instanceof TypeError ? "Couldn't reach the bridge. Check this device is on the church network, then try again." : `${err.message} Try again, or say it another way.`;
       fillReply(reply, what, 'Not sent');
       reply.classList.add('err');
     } finally { submit.disabled = false; }
   });
+
+  /* ---------- flows: saved requests, as buttons ---------- */
+  const PANEL_WORD = { startup: 'Start up', trouble: 'Something wrong?', levels: 'Levels (on Status)' };
+  let addTo = null; // the panel an Add button was pressed in: the next plan is offered as a button there
+  async function loadFlows() {
+    let list = [];
+    try { ({ flows: list } = await api('/api/flows')); } catch { return; }
+    document.querySelectorAll('[data-flows]').forEach(box => {
+      const panel = box.dataset.flows;
+      const mine = list.filter(f => f.panel === panel);
+      const out = box.querySelector('.flow-list');
+      out.replaceChildren();
+      if (!mine.length) out.append(el('p', 'note', 'Nothing here yet. A button keeps a request you make often, like "Joji\'s ears: more keys", so it gives the same plan every time.'));
+      const row = el('div', 'problems');
+      for (const f of mine) {
+        const b = el('button', 'btn', f.name);
+        b.type = 'button';
+        b.addEventListener('click', () => (f.ask.length ? askFirst(f, out) : runFlow(f, {})));
+        row.append(b);
+      }
+      const add = el('button', 'btn add-flow', 'Add a button');
+      add.type = 'button';
+      add.addEventListener('click', () => startAdd(panel));
+      row.append(add);
+      out.append(row);
+      if (!mine.length) return;
+      const d = el('details');
+      d.append(el('summary', null, 'What they do, rename or remove'));
+      const ul = el('ul', 'flow-edit');
+      for (const f of mine) {
+        const li = el('li');
+        const txt = el('div');
+        txt.append(el('b', null, f.name), ...f.steps.map(s => el('small', null, s)), ...f.ask.map(q => el('small', null, `Asks: ${q.label}`)));
+        const btns = el('div', 'row-btns');
+        const edit = (word, go) => { const b = el('button', 'btn', word); b.type = 'button'; b.setAttribute('aria-label', `${word} ${f.name}`); b.addEventListener('click', async () => { try { await go(); loadFlows(); } catch (e) { alert(e.message); } }); btns.append(b); };
+        edit('Rename', async () => { const name = prompt('New name for this button', f.name); if (name) await act(`/api/flows/${f.id}/rename`, { name }); });
+        edit('Remove', async () => { if (confirm(`Remove the button "${f.name}"? This doesn't change anything on the desks.`)) await act(`/api/flows/${f.id}/retire`); });
+        li.append(txt, btns);
+        ul.append(li);
+      }
+      d.append(ul);
+      out.append(d);
+    });
+  }
+  /** A button that asks something first: whose in-ear, or which channel. */
+  function askFirst(f, out) {
+    out.querySelector('.flow-ask')?.remove();
+    const form = el('form', 'form flow-ask');
+    form.append(el('b', null, f.name));
+    for (const q of f.ask) {
+      const l = el('label', null, `${q.label} `);
+      const s = el('select');
+      s.name = q.kind;
+      for (const c of q.choices) { const o = el('option', null, c.label); o.value = c.id; s.append(o); }
+      s.value = q.was;
+      l.append(s);
+      form.append(l);
+    }
+    const go = el('button', 'btn primary', 'Build the plan');
+    form.append(go);
+    form.addEventListener('submit', e => { e.preventDefault(); runFlow(f, Object.fromEntries(new FormData(form))); });
+    out.querySelector('.problems').after(form);
+    form.querySelector('select').focus();
+  }
+  async function runFlow(f, answers) {
+    let r;
+    try { r = await act(`/api/flows/${f.id}/run`, { answers }); } catch (e) { alert(e.message); return; }
+    if (tab !== 'ask') showTab('ask');
+    afterApply = null;
+    if (r.plan) {
+      toNewest(planReply(r.plan, PANEL_WORD[f.panel], `${r.title}: here's the plan. Nothing has changed yet.`));
+    } else {
+      bubble('a', `${r.title}: nothing to change. The consoles already match, or the change was refused.`, listsOf([['Refused', r.refused.map(x => `${x.what}: ${x.reason}`), 'missed'], ['Already so', r.alreadySo.map(x => `${x.what}: ${x.reason}`)]]), el('span', 'meta', PANEL_WORD[f.panel]));
+    }
+    for (const id of ['startup', 'trouble']) $(`#panel-${id}`).open = false;
+  }
+  function startAdd(panel) {
+    addTo = panel;
+    if (tab !== 'ask') showTab('ask');
+    for (const id of ['startup', 'trouble']) $(`#panel-${id}`).open = false;
+    bubble('a', `A new button for ${PANEL_WORD[panel]}. Describe what it should do, as you'd ask for it now. You'll see the steps, and nothing is saved or changed until you say so.`, el('span', 'meta', 'New button'));
+    $('#ask-text').focus();
+  }
+  /** The form that saves a request as a button. */
+  function flowForm(d, panel) {
+    const form = el('form', 'form flow-form');
+    form.append(el('b', null, 'Save it as a button'));
+    const ul = el('ul');
+    for (const s of d.steps) ul.append(el('li', null, s));
+    form.append(ul);
+    const name = el('input');
+    name.maxLength = 40;
+    name.required = true;
+    name.value = d.name;
+    const l1 = el('label', null, 'Name ');
+    l1.append(name);
+    const where = el('select');
+    for (const [id, word] of Object.entries(PANEL_WORD)) { const o = el('option', null, word); o.value = id; where.append(o); }
+    where.value = panel;
+    const l2 = el('label', null, 'Show it under ');
+    l2.append(where);
+    form.append(l1, l2);
+    const qs = d.questions.map(q => {
+      const l = el('label', 'waves-pick');
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.value = q.kind;
+      cb.checked = q.kind === 'person';
+      l.append(cb, document.createTextNode(` Ask "${q.label}" each time (otherwise always ${q.wasLabel})`));
+      form.append(l);
+      return cb;
+    });
+    const msg = el('p', 'msg');
+    msg.setAttribute('role', 'status');
+    form.append(el('button', 'btn', 'Save the button'), msg);
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      msg.className = 'msg';
+      try {
+        const r = await act('/api/flows', { plan: d.plan, name: name.value, panel: where.value, ask: qs.filter(c => c.checked).map(c => c.value) });
+        form.replaceWith(el('p', 'note', `Saved. "${r.name}" is now a button under ${PANEL_WORD[r.panel]}.`));
+        loadFlows();
+      } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
+    });
+    return form;
+  }
+  /** After an Ask reply: when a button is being added, offer its plan as one. */
+  function offerFlow(reply, p) {
+    if (!addTo) return;
+    if (p?.flow) { reply.append(flowForm(p.flow, addTo)); addTo = null; }
+    else if (!p) reply.append(el('p', 'note', 'No plan came out of that, so there is no button to save yet. Try saying it another way. If the desks already match, change one setting first.'));
+  }
+  loadFlows();
 
   /* ---------- history ---------- */
   function changeItem(c) {
