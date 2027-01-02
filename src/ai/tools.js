@@ -348,7 +348,7 @@ function namedStrips(c, cid) {
   return {
     aux_ins: list('auxin', 'aux_in', n => {
       const on = c?.get?.(`/auxin/${two(n)}/mix/on`);
-      return { ...(cid === 'foh' && (n === 5 || n === 6) ? { stage_name: 'Spotify' } : {}), muted: on === undefined ? null : !on };
+      return { ...(cid === 'foh' && (n === 5 || n === 6) ? { stage_name: 'Spotify, from the visuals computer ("Visual Comp")' } : {}), muted: on === undefined ? null : !on };
     }).filter(a => a.name || a.stage_name),
     buses: named(list('bus', 'bus', n => (c.get(`/bus/${two(n)}/mix/st`) ? { feeds_main: true } : {}))),
     dcas: named(list('dca', 'dca')),
@@ -958,7 +958,7 @@ function proposeButton({ button }, ctx) {
   const head = `Press "${b.label}" on the Stream Deck`;
   const plan = ctx.propose({
     title: button === 'waves' ? 'Ask: Turn on Waves' : `Ask: ${b.label}`,
-    steps: button === 'waves' ? [{ detail: 'After the press, the bridge checks SuperRack and the USB card on the Mac, then listens for channels 8–16 coming back.' }] : [],
+    steps: button === 'waves' ? [{ detail: 'Open SuperRack on the Mac mini first, with the Sunday session: the button doesn\'t open it. The bridge checks SuperRack and the USB card when you apply, and won\'t press if they aren\'t ready. Then it listens for channels 8–16 coming back.' }] : [],
     changes: [{ console: cid, action: 'deckPress', button, what: `${head}. ${b.does}`, done: head, reason: "The bridge can't undo it" }],
     refused: []
   });

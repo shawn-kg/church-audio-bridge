@@ -259,6 +259,12 @@ export function createServer(ctx) {
     if (streams.size) broadcast('status', status());
   }, 2000);
 
+  /** Waves sends the vocals through SuperRack and the button doesn't open it, so with the Mac not ready they'd go silent. Returns why not, or null. */
+  async function wavesNotReady() {
+    const bad = (await (ctx.macChecks ?? macChecks)()).filter(c => c.status === 'problem');
+    return bad.length ? `Waves wasn't pressed: channels 8–16 would go silent. ${bad.map(c => c.detail).join(' ')} Then try again. If the Mac really is ready, press Waves on the Stream Deck.` : null;
+  }
+
   function status() {
     return {
       needsSetup: needsSetup(ctx.config),
@@ -531,7 +537,7 @@ export function createServer(ctx) {
         return send(res, 200, { groups: GROUPS.map(({ id, label }) => ({ id, label })), buttons: ctx.config.companion.buttons, lock: lockState() });
       }
 
-      if (route === 'GET /api/mac') return send(res, 200, { checks: await macChecks() });
+      if (route === 'GET /api/mac') return send(res, 200, { checks: await (ctx.macChecks ?? macChecks)() });
 
       if (route === 'POST /api/companion/press') {
         const body = await readJson(req);
@@ -541,6 +547,8 @@ export function createServer(ctx) {
         const lock = lockState().on;
         // One tap is never enough: during the service the page also has to say it was checked at the desk.
         if (body.confirm !== true || (lock && body.confirmLive !== true)) return send(res, 409, { error: pressQuestion(body.action, lock), confirmPress: true, live: lock });
+        const why = body.action === 'waves' ? await wavesNotReady() : null;
+        if (why) return send(res, 409, { error: why });
         try { await pressLogged(body.action); } catch (e) { return send(res, 502, { error: e.message }); }
         return send(res, 200, { ok: true });
       }
@@ -742,7 +750,11 @@ export function createServer(ctx) {
         const gate = serviceGate(checked, lock);
         if (gate.confirm && body.confirmLive !== true) return send(res, 403, { error: lock ? 'The service is on: tick the box to confirm you checked with whoever is at the desk.' : 'Tick the box to confirm you have checked these changes.' });
         if (checked.refused.length) return send(res, 409, { error: 'Something changed on the console since the plan was built. Build it again.', refused: checked.refused });
-        plans.delete(plan.id);
+        plans.delete(plan.id); // before anything slow, so a second Apply can't press twice
+        if (checked.allowed.some(c => c.action === 'deckPress' && c.button === 'waves')) {
+          const why = await wavesNotReady();
+          if (why) { plans.set(plan.id, plan); return send(res, 409, { error: why }); } // kept, to apply once the Mac is ready
+        }
         const result = await ctx.applier.apply(checked.allowed, { title: plan.title, by: 'team PIN', press: pressLogged });
         // The same kind of request, applied for the third time: offer it as a button.
         const src = sources.get(plan.id);
