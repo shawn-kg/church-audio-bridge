@@ -12,6 +12,20 @@
 //   403               the HTTP API is turned off in Companion's Settings
 //   400               the location isn't page/row/column numbers
 
+/**
+ * The Stream Deck buttons the page can press. A press reaches the desk without a plan: nothing is
+ * read back and the bridge can't undo it, so the page always asks first, saying what it replaces.
+ */
+export const BUTTONS = Object.freeze({
+  loadSunday: { label: 'Load Sunday Scene', consoles: ['foh'], does: "This replaces what's on the FOH X32 now, including any names, levels, EQ, effects and routing changed since that scene was saved." },
+  englishEars: { label: 'Load English Ears', consoles: ['mon'], does: "This replaces the in-ear mixes on the monitor X32 with the saved English ones, and anything else saved with them." },
+  malayalamEars: { label: 'Load Malayalam Ears', consoles: ['mon'], does: "This replaces the in-ear mixes on the monitor X32 with the saved Malayalam ones, and anything else saved with them." },
+  waves: { label: 'Waves', consoles: ['foh'], does: 'This switches the FOH X32 to run through SuperRack. Sound can drop out for a moment.' }
+});
+
+/** The question to answer before a press. */
+export const pressQuestion = (action, lock) => `${lock ? 'The service is on: have you checked this with whoever is at the desk? ' : ''}Press "${BUTTONS[action].label}"? ${BUTTONS[action].does} The bridge can't undo it.`;
+
 /** Parse "1/0/2" into page, row, column. */
 export function parseLocation(loc) {
   const m = String(loc || '').trim().match(/^(\d+)\/(\d+)\/(\d+)$/);

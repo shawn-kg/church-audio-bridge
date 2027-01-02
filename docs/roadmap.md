@@ -197,11 +197,18 @@ Routing not read yet: output delays, the AES/EBU and recorder outputs, bus and m
 - Talkback, oscillator, solo and monitoring, the USB recorder, automixer
 - Show file cues and snippets, console preferences and network settings
 
+## Decisions made 2027-01-02 (owner)
+
+| Feature | Decision |
+| --- | --- |
+| Routing | Ask may propose everything, the input patch included. Always refused: the AES50 link between the desks, and monitor channel 7 (booth talkback). |
+| Processing (EQ, gain, gate, compressor) | Careful limits: at most 6 dB of EQ, gain or threshold change per plan. Gain can change "a little" during the service: built as at most 3 dB, with the service tick. 48V stays off-limits. |
+| Flows | Ask suggests saving a request as a flow after the same kind of request has been applied 3 times. The Add flow button is there either way. |
+| Any X32 command | Everything except Never (48V, network and console preferences, the link between the desks, monitor channel 7). |
+| Start up's Stream Deck buttons | Always ask first, follow the Sunday lock, and each press goes into History. |
+
+All of it is built as a chain of pull requests, each on top of the one before, and is tested on the simulator only until it's been tried at church.
+
 ## Decisions needed
 
-| Feature | Decision | Options |
-| --- | --- | --- |
-| Ask at the centre | When does Ask recommend saving a request as a flow? (Flows are added by Ask’s recommendation or a section’s Add flow button, and saved with the PIN.) | After a request repeats (e.g. 3 times) · after any multi-step plan that applied cleanly · only when someone asks |
-| Scenes with routing | How far may the AI change routing? | Sends and bus assignments · plus outputs and P16 slots · plus the input patch |
-| Processing (EQ, gain, gate, compressor) | Allowed (2026-12-26). What limits? | How far one change may go · gain during service hours · before and after values in the plan |
-| Any X32 command | Which risk level does each area get, and what is never allowed? | Start from the four levels above and adjust per area |
+None open. The next ones come from the church test.

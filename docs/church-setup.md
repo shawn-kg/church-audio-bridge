@@ -158,6 +158,7 @@ The desks always win: anything can be fixed at the desk as usual, and the bridge
 | A change says it didn’t land | The desk didn’t take it, or the reply was lost | Check the desk. Apply again or set it by hand. |
 | Ask says the AI couldn’t be reached | No internet, a wrong key, or the free daily limit | Settings → Test on each. The simple reader still handles mutes, faders, sends, names, colours and scenes. |
 | A key was shared by mistake |  | Delete it on aistudio.google.com or console.groq.com, create a new one, paste it in Settings. |
+| Names, FX or Waves went back by themselves | A scene or snippet saved before your changes was loaded (at the desk, on the Stream Deck, or with a Start up button) | History shows when, and says if it followed a button pressed on the bridge. Put things right, then save the scene, and update any snippet that holds the old settings. |
 | A scene recall went wrong | Wrong scene, or the scene had old settings | Recall the right scene at the desk. The backup of any scene the bridge overwrote is in a high slot (99 and down), named as before. |
 | Forgot the team PIN |  | Stop the bridge (`./scripts/install-macos.sh uninstall`), in `config.json` in the data folder (section 2) change the whole `"pins": { … }` part to `"pins": {}`, start it again and set a new PIN in Settings. |
 
