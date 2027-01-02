@@ -57,6 +57,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 | Date | Change | Pull request / commit |
 |---|---|---|
+| 2027-01-02 | Turn on Waves from Ask or Start up: one plan, then messages on SuperRack, the USB card and channels 8–16 | shawn-kg/church-audio-bridge#14 |
 | 2027-01-02 | Preamp gain, trim, low cut, EQ, gate and compressor from Ask, with the owner's limits, and copying between channels. They're also mirrored now, so EQ changes made at the desk show in History, snapshots and the weekly summary | shawn-kg/church-audio-bridge#13 |
 | 2027-01-02 | Start up's Stream Deck buttons ask first (and again under the Sunday lock), say what they replace, and are logged; what the desk changes in the 10 s after a press is put down to it in History. The owner's decisions on routing, processing, flows and any X32 command recorded | shawn-kg/church-audio-bridge#12 |
 | 2026-12-30 | Ask finds aux ins, buses, DCAs and matrices by their desk names, knows routes through subgroups, reads lists ("channels 13 and 15", "mute keys and bass"), and asks rather than guessing | shawn-kg/church-audio-bridge#11 |
@@ -76,7 +77,7 @@ Small things noticed: on the laptop, the "Find consoles" button in Settings sits
 
 ## Things learned
 
-- Mirroring the processing adds 30 settings a channel (960 a desk), so the first read takes longer: check at church how long the monitor desk takes on Wi-Fi. The first weekly summary after this update can't compare EQ, because the older snapshot doesn't have it.
+- Mirroring the processing adds 30 settings a channel (960 a desk), and they're read after the desk is online, so connecting is as quick as before. For the next few seconds a plan that changes EQ is refused as not read yet. The first weekly summary after this update can't compare EQ, because the older snapshot doesn't have it.
 - The Start up buttons were the one way the bridge could change a desk with a single tap and no trace: the owner saw Waves go off and FX go back after renaming channels from the bridge (reported 2027-01-02, cause not confirmed). A rename only changes the live desk: loading a scene that was saved before it brings back the old names, FX and routing. History doesn't see FX settings or snippet loads, and recalling the scene that is already selected isn't reported as a scene change.
 
 - `node --test` runs files side by side but the tests in one file in turn, and each simulated desk takes about 4 s to read. Tests with their own simulator go in a `describe(..., { concurrency: true })` (`test/link.test.js`).

@@ -70,7 +70,9 @@ The plan, shown in the conversation; after Apply each step reports back as a mes
 2. Wait, then check SuperRack Performer is running and the Mac sees the X32 USB card at 48 kHz. If not, say what to check: the button, Companion, or SuperRack's session.
 3. Watch FOH channels 8–16, which come back from SuperRack, and report which have signal. Silence means Waves or the session isn't working.
 
-Already built: the Mac checks, the Companion button press and the channel 8–16 signal check. New: the always-visible button, the plan with progress messages in the conversation, the phrase in the reader and the AI tool.
+**Built 2027-01-02, simulator only.** The bridge can't turn Waves off: that stays on the Stream Deck. The Mac checks now run after the press, because the button is what opens SuperRack.
+
+Before that: the Mac checks, the Companion button press and the channel 8–16 signal check. New: the always-visible button, the plan with progress messages in the conversation, the phrase in the reader and the AI tool.
 
 Check at church first:
 

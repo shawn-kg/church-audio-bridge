@@ -9,6 +9,9 @@ import { EventEmitter } from 'node:events';
 import { createServer } from '../src/server.js';
 import { History } from '../src/history.js';
 import { hashPin } from '../src/config.js';
+import { parse } from '../src/ai/parse.js';
+import { Applier } from '../src/safety/apply.js';
+import { checkPlan } from '../src/safety/rules.js';
 
 test('a Stream Deck press needs a yes, a second one during the service, and is logged', async () => {
   const pressed = [];
@@ -49,5 +52,51 @@ test('a Stream Deck press needs a yes, a second one during the service, and is l
     assert.equal(history.recent().length, 1);
     assert.equal(tags.at(-1)[1], 'untag');
     assert.equal((await post({ action: 'toString', confirm: true })).status, 400);
+  } finally { server.close(); server.closeAllConnections(); deck.close(); deck.closeAllConnections(); }
+});
+
+test('the simple reader knows Waves on, and says what it can\'t do about Waves off', () => {
+  for (const t of ['Turn on Waves', 'turn waves on please', 'Waves on', 'start SuperRack', 'can you turn on the waves?']) assert.equal(parse(t).button, 'waves', t);
+  assert.match(parse('turn off waves').notUnderstood[0], /not off/);
+  assert.notEqual(parse('mute the keys').kind, 'button');
+});
+
+test('a button is a plan on its own, always with the tick', () => {
+  const c = { console: 'foh', action: 'deckPress', button: 'waves' };
+  const r = checkPlan([c], () => undefined);
+  assert.equal(r.needsConfirm, true);
+  assert.match(r.allowed[0].confirmText, /can't undo/);
+  assert.match(checkPlan([c, { console: 'foh', path: '/ch/01/mix/on', value: 0 }], () => 1).refused[0].reason, /on its own/);
+  assert.equal(checkPlan([{ ...c, button: 'constructor' }], () => undefined).allowed.length, 0);
+});
+
+test('"turn on Waves" in Ask: a plan, pressed only on Apply, with no undo record', async () => {
+  const pressed = [];
+  const deck = http.createServer((req, res) => { pressed.push(req.url); res.writeHead(200); res.end('ok'); });
+  await new Promise(r => deck.listen(0, '127.0.0.1', r));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-waves-'));
+  const clients = new Map([['foh', { status: 'online', synced: true, get: () => undefined, tagChanges() {} }]]);
+  const applier = new Applier({ clients, dir });
+  const buttons = { loadSunday: '', englishEars: '', malayalamEars: '', waves: '' };
+  const server = createServer({
+    config: { port: 0, consoles: {}, pins: { team: hashPin('1234') }, ai: { provider: 'none', backup: 'none', models: {}, keys: {} }, companion: { url: `http://127.0.0.1:${deck.address().port}`, buttons } },
+    dataDir: dir, clients, history: new History({ dir }), applier, takeSnapshot() {}, restartClients() {}, events: new EventEmitter(), now: () => new Date(2026, 11, 30, 12, 0)
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const post = (p, body) => fetch(`http://127.0.0.1:${server.address().port}${p}`, { method: 'POST', body: JSON.stringify({ pin: '1234', ...body }) }).then(async r => ({ status: r.status, body: await r.json() }));
+  try {
+    const unset = await post('/api/ask', { text: 'turn on waves' });
+    assert.match(JSON.stringify(unset.body), /isn't set up in Settings/);
+    buttons.waves = '1/0/4';
+    const { body } = await post('/api/ask', { text: 'turn on waves' });
+    assert.equal(body.plan.changes[0].button, 'waves');
+    assert.equal(body.plan.confirmLive, true);
+    assert.equal(pressed.length, 0);
+    assert.equal((await post(`/api/plans/${body.plan.id}/apply`, {})).status, 403, 'needs the tick');
+    const done = await post(`/api/plans/${body.plan.id}/apply`, { confirmLive: true });
+    assert.deepEqual([done.status, done.body.landed, done.body.undoId], [200, true, null]);
+    assert.deepEqual(pressed, ['/api/location/1/0/4/press']);
+    assert.equal(applier.recent().length, 0);
+    assert.equal((await post('/api/plans', { button: 'waves' })).body.title, 'Ask: Turn on Waves');
   } finally { server.close(); server.closeAllConnections(); deck.close(); deck.closeAllConnections(); }
 });

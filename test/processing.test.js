@@ -128,7 +128,7 @@ test('applied on the simulator, read back, and undone', async () => {
   const client = new X32Client({ id: 'foh', label: 'FOH', host: `127.0.0.1:${sim.port}`, headamps: true, timing: { pace: 0, ping: 200 } });
   client.start();
   try {
-    await new Promise(r => client.once('synced', r));
+    await new Promise(r => client.once('filled', r));
     const consoles = { foh: client, mon: desk('mon') };
     const before = new Map(sim.values);
     const made = [];
@@ -149,5 +149,21 @@ test('applied on the simulator, read back, and undone', async () => {
     const undone = await applier.undo(done.undoId, 'test');
     assert.equal(undone.restored, 5, JSON.stringify(undone));
     for (const [p, v] of before) if (typeof v === 'number') assert.ok(Math.abs(sim.values.get(p) - v) < 1e-5, p);
+  } finally { client.stop(); await sim.stop(); }
+});
+
+test('the desk comes online before the processing is read, and a plan for it waits', async () => {
+  const sim = await new X32Sim({ port: 0 }).start();
+  const client = new X32Client({ id: 'foh', label: 'FOH', host: `127.0.0.1:${sim.port}`, headamps: true, timing: { pace: 0, ping: 200 } });
+  const eq = processingPath(13, 'eq_gain', 2);
+  client.start();
+  try {
+    await new Promise(r => client.once('synced', r));
+    assert.deepEqual([client.status, client.filled, client.get(eq)], ['online', false, undefined]);
+    assert.match(checkPlan([{ console: 'foh', path: eq, value: 0.52 }], (_, p) => client.get(p)).refused[0].reason, /hasn't been read/);
+    const seen = [];
+    client.on('change', c => seen.push(c));
+    const { missing } = await new Promise(r => client.once('filled', r));
+    assert.deepEqual([missing, client.filled, typeof client.get(eq), seen.length], [0, true, 'number', 0]);
   } finally { client.stop(); await sim.stop(); }
 });

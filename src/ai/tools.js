@@ -20,6 +20,7 @@ import { diagnose, PROBLEMS } from '../troubleshoot.js';
 import { CHANNELS, IN_EARS, WEDGES, MATRICES, P16S, AES50_LINK, P16_CONSOLE } from '../knowledge/setup.js';
 import { busLinks } from '../levels.js';
 import { PROCESSING, GAIN, PARTS, processingPath, channelProcessing, encodeSetting, decodeSetting, formatSetting, MAX_DB, SERVICE_GAIN_DB } from '../x32/processing.js';
+import { BUTTONS, parseLocation } from '../companion.js';
 import { planLink, movesTogether, linkPath, oddOf } from '../link.js';
 
 const two = n => String(n).padStart(2, '0');
@@ -197,6 +198,12 @@ export const TOOLS = [
       channels: { type: 'array', minItems: 2, maxItems: 2, items: CHANNEL, description: 'The two channels, e.g. [17, 18]' },
       action: { type: 'string', enum: ['link', 'unlink'] }
     }, ['console', 'channels', 'action'])
+  },
+  {
+    name: 'propose_button',
+    kind: 'propose',
+    description: "Propose pressing one of the team's Stream Deck buttons: waves (turns Waves / SuperRack on), loadSunday (Load Sunday Scene on FOH), englishEars or malayalamEars (the in-ear mixes on the monitor X32). Use waves for \"turn on Waves\". Nothing is pressed until a person applies it. The bridge can't undo a press or turn Waves off. Always a plan on its own.",
+    input_schema: obj({ button: { type: 'string', enum: Object.keys(BUTTONS) } }, ['button'])
   }
 ];
 
@@ -837,6 +844,21 @@ function proposeLink({ console: cid, channels, action }, ctx) {
   };
 }
 
+function proposeButton({ button }, ctx) {
+  const b = BUTTONS[button];
+  if (!parseLocation(ctx.buttons?.[button])) throw new ToolError(`The ${b.label} button isn't set up in Settings → Companion, so press it on the Stream Deck.`);
+  const cid = b.consoles[0];
+  need(ctx.consoles, cid);
+  const head = `Press "${b.label}" on the Stream Deck`;
+  const plan = ctx.propose({
+    title: button === 'waves' ? 'Ask: Turn on Waves' : `Ask: ${b.label}`,
+    steps: button === 'waves' ? [{ detail: 'After the press, the bridge checks SuperRack and the USB card on the Mac, then listens for channels 8–16 coming back.' }] : [],
+    changes: [{ console: cid, action: 'deckPress', button, what: `${head}. ${b.does}`, done: head, reason: "The bridge can't undo it" }],
+    refused: []
+  });
+  return { plan_id: plan.id, changes: plan.changes.map(x => x.what), refused: plan.refused, needs_tick: plan.confirmLive, note: 'Nothing has been pressed yet. A person must review this plan and press Apply with the team PIN.' };
+}
+
 /* ---------- run ---------- */
 
 const RUN = {
@@ -853,7 +875,8 @@ const RUN = {
   get_scenes: getScenes,
   propose_changes: proposeChanges,
   propose_scene: proposeScene,
-  propose_link: proposeLink
+  propose_link: proposeLink,
+  propose_button: proposeButton
 };
 
 /**

@@ -43,6 +43,8 @@
           <h2>1. Load the starting point</h2>
           <p class="note">Start from the Sunday scene and the ears for the set. These press the same Stream Deck buttons through Companion; if a button isn't set up in Settings, press it on the Stream Deck instead. They replace what's on the desk now and can't be undone here, so save the scene first if you renamed or changed anything you want to keep.</p>
           <div id="start-buttons" class="problems"></div>
+          <button id="waves-on" class="btn" type="button">Turn on Waves</button>
+          <p class="note">Turning Waves on shows a plan first, then checks SuperRack and listens for channels 8–16 coming back.</p>
           <p id="start-msg" class="msg" role="status"></p>
         </div>
         <div class="card" id="scenes-card">
@@ -68,22 +70,12 @@
             <button data-service="Malayalam" class="seg" aria-pressed="false">Malayalam</button>
           </div>
           <div id="groups" class="groups"></div>
-          <label class="waves-pick"><input type="checkbox" id="waves"> Use Waves (SuperRack)</label>
+          <label class="waves-pick"><input type="checkbox" id="waves"> Using Waves (SuperRack) for this service</label>
           <div class="row-btns">
             <button id="select-all" class="btn" type="button">Select all</button>
             <button id="select-none" class="btn" type="button">Clear</button>
             <button id="build" class="btn primary" type="button">Build the plan</button>
           </div>
-        </div>
-        <div id="waves-card" class="card" hidden>
-          <h2>Waves: Mac mini checks</h2>
-          <ol id="mac-checks" class="steps"></ol>
-          <div class="row-btns">
-            <button id="mac-refresh" class="btn" type="button">Check again</button>
-            <button id="waves-on" class="btn" type="button">Turn on Waves</button>
-          </div>
-          <p class="note">After Waves is on, channels 8–16 come back from SuperRack. Signal on them shows audio is making the round trip.</p>
-          <ul id="waves-meters" class="meters"></ul>
         </div>
         <div id="plan-card" class="card" hidden>
           <h2 id="plan-title">The plan</h2>

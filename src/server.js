@@ -201,6 +201,7 @@ export function createServer(ctx) {
       lockState,
       limitsOf: cid => limitsFor(ctx.config, cid),
       history: ctx.history,
+      buttons: ctx.config.companion.buttons,
       lastLevel: troubleOpts.lastLevel,
       propose: setup => makePlan(setup, consoles)
     };
@@ -225,6 +226,20 @@ export function createServer(ctx) {
     const auto = now.getDay() === 0 && now.getHours() >= 9 && now.getHours() < 13;
     return { on: auto, why: auto ? 'Sunday service hours (9 am to 1 pm)' : 'Outside service hours' };
   };
+
+  /** Press a Stream Deck button and log it. What the desk reports next is put down to this press, not to "desk, iPad or Stream Deck". */
+  async function pressLogged(action) {
+    const { label, consoles: desks } = BUTTONS[action];
+    const source = `right after "${label}" was pressed on the bridge`;
+    for (const cid of desks) ctx.clients.get(cid)?.tagChanges?.(source, 10000);
+    try {
+      await press(ctx.config.companion.url, ctx.config.companion.buttons[action]);
+    } catch (e) {
+      for (const cid of desks) ctx.clients.get(cid)?.untag?.(source);
+      throw e;
+    }
+    ctx.history.note({ console: desks[0], what: `Stream Deck button "${label}" pressed`, source: 'the bridge page, with the team PIN' });
+  }
 
   const broadcast = (event, data) => {
     const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -489,22 +504,7 @@ export function createServer(ctx) {
         const lock = lockState().on;
         // One tap is never enough: during the service the page also has to say it was checked at the desk.
         if (body.confirm !== true || (lock && body.confirmLive !== true)) return send(res, 409, { error: pressQuestion(body.action, lock), confirmPress: true, live: lock });
-        if (body.action === 'waves') {
-          const checks = await macChecks();
-          const bad = checks.find(c => c.status === 'problem');
-          if (bad) return send(res, 409, { error: `Not turning Waves on yet: ${bad.detail}` });
-        }
-        const { label, consoles: desks } = BUTTONS[body.action];
-        // What the desk reports next is put down to this press in the history, not to "desk, iPad or Stream Deck".
-        const source = `right after "${label}" was pressed on the bridge`;
-        for (const cid of desks) ctx.clients.get(cid)?.tagChanges?.(source, 10000);
-        try {
-          await press(ctx.config.companion.url, loc);
-        } catch (e) {
-          for (const cid of desks) ctx.clients.get(cid)?.untag?.(source);
-          return send(res, 502, { error: e.message });
-        }
-        ctx.history.note({ console: desks[0], what: `Stream Deck button "${label}" pressed`, source: 'the bridge page, with the team PIN' });
+        try { await pressLogged(body.action); } catch (e) { return send(res, 502, { error: e.message }); }
         return send(res, 200, { ok: true });
       }
 
@@ -532,6 +532,13 @@ export function createServer(ctx) {
       if (route === 'POST /api/plans') {
         const body = await readJson(req);
         const consoles = { foh: ctx.clients.get('foh'), mon: ctx.clients.get('mon') };
+        // Turn on Waves (Start up): the same plan as typing it in Ask.
+        if (body.button !== undefined) {
+          let plan = null;
+          const tc = toolCtx();
+          const r = runTool('propose_button', { button: body.button }, { ...tc, propose: setup => (plan = tc.propose(setup)) });
+          return r.ok ? send(res, 200, plan) : send(res, 409, { error: r.error });
+        }
         // A troubleshooting fix only touches the console it was found on; the other may be off.
         for (const [id, c] of Object.entries(consoles)) {
           if (body.troubleshoot) continue;
@@ -670,16 +677,17 @@ export function createServer(ctx) {
           if (!r.ok) return ask(r.error);
           return send(res, 200, { ...out, kind: 'changes', plan, refused: plan ? [] : r.result.refused });
         }
-        if (p.kind !== 'changes' && p.kind !== 'link') return send(res, 200, out);
+        if (p.kind !== 'changes' && p.kind !== 'link' && p.kind !== 'button') return send(res, 200, out);
         let plan = null;
         const tc = toolCtx();
         const [tool, input] = p.kind === 'link'
           ? ['propose_link', { console: p.console, channels: p.channels, action: p.on ? 'link' : 'unlink' }]
-          : ['propose_changes', p.input];
+          : p.kind === 'button' ? ['propose_button', { button: p.button }]
+            : ['propose_changes', p.input];
         out.kind = 'changes';
         const r = runTool(tool, input, { ...tc, propose: setup => (plan = tc.propose(setup)) });
         if (!r.ok) return send(res, 200, { ...out, kind: 'unknown', notUnderstood: [...out.notUnderstood, r.error] });
-        return send(res, 200, { ...out, plan, refused: plan ? [] : r.result.refused, alreadySo: r.result.already_so });
+        return send(res, 200, { ...out, plan, refused: plan ? [] : r.result.refused || [], alreadySo: r.result.already_so });
       }
 
       m = url.pathname.match(/^\/api\/plans\/([a-f0-9]+)\/apply$/);
@@ -697,7 +705,7 @@ export function createServer(ctx) {
         if (gate.confirm && body.confirmLive !== true) return send(res, 403, { error: lock ? 'The service is on: tick the box to confirm you checked with whoever is at the desk.' : 'Tick the box to confirm you have checked these changes.' });
         if (checked.refused.length) return send(res, 409, { error: 'Something changed on the console since the plan was built. Build it again.', refused: checked.refused });
         plans.delete(plan.id);
-        const result = await ctx.applier.apply(checked.allowed, { title: plan.title, by: 'team PIN' });
+        const result = await ctx.applier.apply(checked.allowed, { title: plan.title, by: 'team PIN', press: pressLogged });
         return send(res, 200, result);
       }
 

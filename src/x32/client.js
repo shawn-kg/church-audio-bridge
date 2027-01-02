@@ -14,6 +14,7 @@ import { mirroredParams, channelSettings } from './params.js';
 import { BANKS, LAYOUT, CHANNEL_COUNT, decodeMeterBlob, levelToDb } from './meters.js';
 
 const X32_PORT = 10023;
+const isProcessing = p => p.kind.startsWith('p:');
 
 /** Parse "192.168.1.20" or "192.168.1.20:10024". */
 export function parseHost(host) {
@@ -47,6 +48,7 @@ export class X32Client extends EventEmitter {
     this.lastHeard = 0;
     this.synced = false;
     this.everSynced = false;
+    this.filled = false; // EQ, gate and compressor settings read too
     this.timing = {
       ping: 3000, // /xinfo heartbeat
       xremote: 8000, // renew change reports (they last 10 s)
@@ -325,7 +327,8 @@ export class X32Client extends EventEmitter {
         const mine = own && own.until > Date.now() && (typeof value === 'number' ? Math.abs(value - own.value) < 0.002 : value === own.value);
         if (mine) this._own.delete(msg.address);
         const tag = !mine && this._tag && this._tag.until > Date.now() ? this._tag.source : null;
-        this.emit('change', { console: this.id, path: msg.address, kind: param.kind, from: old, to: value, at: Date.now(), ...(mine ? { source: 'bridge (approved change)' } : tag ? { source: tag } : {}) });
+        const late = !mine && !tag && this._fillingAgain && isProcessing(param);
+        this.emit('change', { console: this.id, path: msg.address, kind: param.kind, from: old, to: value, at: Date.now(), ...(mine ? { source: 'bridge (approved change)' } : tag ? { source: tag } : late ? { source: 'changed while the console was not answering' } : {}) });
       } else if (this.everSynced) {
         // Re-reading after the console was unreachable: report what changed meanwhile.
         this.emit('change', { console: this.id, path: msg.address, kind: param.kind, from: old, to: value, at: Date.now(), source: 'changed while the console was not answering' });
@@ -337,23 +340,41 @@ export class X32Client extends EventEmitter {
     if (this._syncing) return;
     this._syncing = true;
     this.synced = false;
+    this.filled = false;
     this._setStatus('syncing');
     this._send('/xremote');
     const wait = ms => new Promise(r => setTimeout(r, ms));
-    for (let pass = 0; pass < this.timing.passes; pass++) {
-      const missing = [...this.params.keys()].filter(p => !this.values.has(p) || pass === 0);
-      if (pass > 0 && missing.length === 0) break;
-      for (const path of missing) {
-        if (!this.socket) { this._syncing = false; return; }
-        this._send(path);
-        await wait(this.timing.pace);
+    const read = async paths => {
+      for (let pass = 0; pass < this.timing.passes; pass++) {
+        const missing = paths.filter(p => !this.values.has(p) || pass === 0);
+        if (pass > 0 && missing.length === 0) break;
+        for (const path of missing) {
+          if (!this.socket) return false;
+          this._send(path);
+          await wait(this.timing.pace);
+        }
+        await wait(300);
       }
-      await wait(300);
-    }
-    this._syncing = false;
+      return true;
+    };
+    // EQ, gate and compressor settings are a quarter of everything mirrored, and nothing urgent needs
+    // them: the desk comes online without them, and they fill in behind. Until one is read, a plan
+    // that changes it is refused.
+    const later = [...this.params.values()].filter(isProcessing).map(p => p.path);
+    const first = [...this.params.values()].filter(p => !isProcessing(p)).map(p => p.path);
+    if (!await read(first)) { this._syncing = false; return; }
+    const again = this.everSynced;
     this.synced = true;
     this.everSynced = true;
     this._setStatus('online');
-    this.emit('synced', { missing: [...this.params.keys()].filter(p => !this.values.has(p)).length });
+    this.emit('synced', { missing: first.filter(p => !this.values.has(p)).length });
+    this._fillingAgain = again;
+    const done = await read(later);
+    this._fillingAgain = false;
+    this._syncing = false;
+    // (If it dropped out meanwhile, the next /xinfo answer starts a new read.)
+    if (!done) return;
+    this.filled = true;
+    this.emit('filled', { missing: later.filter(p => !this.values.has(p)).length });
   }
 }

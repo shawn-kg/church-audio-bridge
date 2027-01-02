@@ -19,7 +19,7 @@ test('the client mirrors the console and reports changes made on the desk', asyn
   client.on('change', c => changes.push(c));
   client.start();
   try {
-    await until(() => client.synced);
+    await until(() => client.synced && client.filled);
     assert.equal(client.status, 'online');
     assert.equal(client.info.name, 'FOH-TEST');
     assert.equal(client.values.size, client.params.size, 'every setting mirrored');
