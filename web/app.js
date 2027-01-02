@@ -218,6 +218,8 @@
       b.addEventListener('click', () => pressButton(action, label));
       sb.append(b);
     }
+    $('#waves-on').textContent = startup.buttons.waves ? 'Turn on Waves' : 'Turn on Waves (press it on the Stream Deck)';
+    $('#waves-on').disabled = !startup.buttons.waves;
     const g = $('#groups');
     if (!g.childElementCount) {
       for (const grp of startup.groups) {
@@ -323,31 +325,52 @@
   }));
   $('#select-all').addEventListener('click', () => { document.querySelectorAll('#groups input').forEach(cb => { cb.checked = true; picked.add(cb.value); }); });
   $('#select-none').addEventListener('click', () => { document.querySelectorAll('#groups input').forEach(cb => { cb.checked = false; }); picked.clear(); });
-  $('#waves').addEventListener('change', e => { $('#waves-card').hidden = !e.target.checked; if (e.target.checked) loadMac(); });
-
-  async function loadMac() {
-    const { checks } = await api('/api/mac');
-    $('#mac-checks').replaceChildren(...checks.map(stepItem));
-  }
-  $('#mac-refresh').addEventListener('click', loadMac);
   $('#waves-on').addEventListener('click', async () => {
     try {
-      if (await pressDeck('waves')) watchWaves();
-    } catch (e) { alert(e.message); }
+      if (!session.unlocked && session.hasPin && !(await unlock())) return;
+      const p = await api('/api/plans', { method: 'POST', body: JSON.stringify({ button: 'waves' }) });
+      afterApply = null;
+      planFrom('startup', p, 'Start up');
+    } catch (e) { $('#start-msg').className = 'msg err'; $('#start-msg').textContent = e.message; }
   });
-  let wavesTimer = null;
-  function watchWaves() {
-    clearInterval(wavesTimer);
-    const tick = async () => {
-      const { rows } = await api('/api/waves-check');
-      $('#waves-meters').replaceChildren(...rows.map(r => {
-        const li = el('li', r.signal ? 'sig' : null, `${r.ch} · ${r.name}: ${r.db === null ? 'no signal' : `${r.db} dBFS`}`);
-        return li;
-      }));
-    };
-    tick();
-    let n = 0;
-    wavesTimer = setInterval(() => { if (++n > 15 || !panelOpen('startup')) clearInterval(wavesTimer); else tick(); }, 2000);
+
+  const pause = ms => new Promise(r => setTimeout(r, ms));
+  let wavesRun = 0;
+  /** After the Waves button: say how it's going in the conversation, one message per step. */
+  async function followWaves() {
+    const run = ++wavesRun;
+    const say = (d, text, ...extra) => { if (d.isConnected) fillReply(d, text, 'Waves', ...extra); };
+    const mac = bubble('a pending', 'Waiting for SuperRack… (up to a minute)');
+    try {
+      let checks = [];
+      for (let i = 0; i < 20 && run === wavesRun && mac.isConnected; i++) {
+        ({ checks } = await api('/api/mac'));
+        if (!checks.some(c => c.status === 'problem')) break;
+        await pause(3000);
+      }
+      const bad = checks.filter(c => c.status === 'problem');
+      const ol = el('ol', 'steps');
+      ol.append(...checks.map(stepItem));
+      say(mac, bad.length ? "The button was pressed, but the Mac isn't ready. Check the Waves button in Companion, then SuperRack and its session."
+        : checks.some(c => c.status === 'unknown') ? "The button was pressed. The bridge couldn't check everything on the Mac, so look at its screen."
+          : 'SuperRack is running and the USB card is ready.', ol);
+      if (run !== wavesRun || !mac.isConnected) return;
+      const ears = bubble('a pending', 'Listening to channels 8–16… (talk or play into them; 20 seconds)');
+      const best = new Map();
+      for (let i = 0; i < 10 && run === wavesRun && ears.isConnected; i++) {
+        const { rows } = await api('/api/waves-check');
+        for (const r of rows) if (!best.get(r.ch)?.signal) best.set(r.ch, r);
+        if ([...best.values()].every(r => r.signal)) break;
+        await pause(2000);
+      }
+      const rows = [...best.values()];
+      const on = rows.filter(r => r.signal);
+      const ul = el('ul', 'meters');
+      ul.append(...rows.map(r => el('li', r.signal ? 'sig' : null, `${r.ch} · ${r.name}: ${r.signal ? `${r.db} dBFS` : 'no signal'}`)));
+      say(ears, !on.length ? 'Nothing is coming through on channels 8–16. If someone is talking into those mics, Waves or its session isn\'t working.'
+        : on.length === rows.length ? 'All of channels 8–16 have signal.'
+          : `${on.length} of ${rows.length} channels have signal. A quiet one may just be a mic nobody is using.`, ul);
+    } catch (e) { bubble('a', `The Waves checks stopped: ${e.message}`, el('span', 'meta', 'Waves')); }
   }
 
   function stepItem(st) {
@@ -417,7 +440,7 @@
     for (const [id, label] of [['foh', 'FOH X32'], ['mon', 'Monitor X32']]) {
       const ch = plan.changes.filter(c => c.console === id);
       // A fix or a Levels change touches one console; don't list the other as "already right".
-      if (!ch.length && /^(Fix|Levels):|^(Recall scene|Save a scene)|^Ask: (Link|Unlink) channels/.test(plan.title)) continue;
+      if (!ch.length && /^(Fix|Levels):|^(Recall scene|Save a scene)|^Ask: (Link|Unlink) channels|^Ask: (Turn on Waves|Load )/.test(plan.title)) continue;
       const g = el('div', 'plan-group');
       const head = `${label}: ${ch.length ? `${ch.length} change${ch.length === 1 ? '' : 's'}` : 'already right'}`;
       const ul = el('ul');
@@ -482,6 +505,7 @@
       if (inThread) toNewest($('#result-card'));
       loadApplied();
       if (afterApply) afterApply();
+      if (r.landed && r.results.some(x => x.action === 'deckPress' && x.button === 'waves')) followWaves();
     } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
   });
 
@@ -495,7 +519,7 @@
     sum.className = 'verdict ' + (failed.length ? 'problem' : 'fine');
     sum.textContent = failed.length
       ? `${r.results.length - failed.length} of ${r.results.length} changes landed. The ones marked Problem didn't: check them on the console.`
-      : r.results.length === 1 ? 'The change landed on the console.' : `All ${r.results.length} changes landed on the consoles.`;
+      : r.results[0]?.action === 'deckPress' ? 'The button was pressed.' : r.results.length === 1 ? 'The change landed on the console.' : `All ${r.results.length} changes landed on the consoles.`;
     $('#result-list').replaceChildren(...r.results.map(x => stepItem({
       title: x.what,
       status: !x.landed ? 'problem' : x.mismatch ? 'warn' : 'ok',
